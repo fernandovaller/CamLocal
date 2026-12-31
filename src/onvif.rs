@@ -13,7 +13,7 @@
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use sha1::{Digest, Sha1};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -149,31 +149,76 @@ fn soap_call(
     stream
         .write_all(request.as_bytes())
         .map_err(|e| format!("ONVIF: enviar {path}: {e}"))?;
-    let mut raw = String::new();
-    stream
-        .read_to_string(&mut raw)
+    // Lê status+cabeçalhos e depois o corpo pelo Content-Length (ou chunked).
+    // read_to_end aqui era o bug: câmera em keep-alive nunca fecha, o timeout
+    // estourava no fim e a resposta inteira era descartada como erro.
+    let mut reader = BufReader::new(stream);
+    let mut status = String::new();
+    reader
+        .read_line(&mut status)
         .map_err(|e| format!("ONVIF: ler {path}: {e}"))?;
-
-    let (head, body) = match raw.find("\r\n\r\n") {
-        Some(i) => (&raw[..i], &raw[i + 4..]),
-        None => match raw.find("\n\n") {
-            Some(i) => (&raw[..i], &raw[i + 2..]),
-            None => (&raw[..], ""),
-        },
-    };
-    let status = head.lines().next().unwrap_or("");
+    let mut content_length: Option<usize> = None;
+    let mut chunked = false;
+    loop {
+        let mut line = String::new();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("ONVIF: ler {path}: {e}"))?;
+        if n == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        let lower = line.to_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") {
+            content_length = v.trim().parse().ok();
+        }
+        if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
+            chunked = true;
+        }
+    }
     if !status.contains(" 200") {
-        return Err(format!("ONVIF: {path} respondeu '{status}'"));
+        return Err(format!("ONVIF: {path} respondeu '{}'", status.trim()));
     }
-    if head.to_lowercase().contains("transfer-encoding: chunked") {
-        Ok(dechunk(body))
+    let body_bytes: Vec<u8> = if chunked {
+        let mut out = Vec::new();
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                break;
+            }
+            let size_str = line.trim().split(';').next().unwrap_or("");
+            let Ok(size) = usize::from_str_radix(size_str, 16) else { break };
+            if size == 0 {
+                break;
+            }
+            let start = out.len();
+            out.resize(start + size, 0);
+            if reader.read_exact(&mut out[start..]).is_err() {
+                break;
+            }
+            let mut crlf = String::new();
+            let _ = reader.read_line(&mut crlf);
+        }
+        out
+    } else if let Some(len) = content_length {
+        let mut buf = vec![0u8; len];
+        reader
+            .read_exact(&mut buf)
+            .map_err(|e| format!("ONVIF: ler corpo {path}: {e}"))?;
+        buf
     } else {
-        Ok(body.to_string())
-    }
+        let mut buf = Vec::new();
+        let _ = reader.read_to_end(&mut buf); // timeout com dados parciais: aproveita
+        buf
+    };
+    Ok(String::from_utf8_lossy(&body_bytes).into_owned())
 }
 
 /// Cabeçalho WS-Security com PasswordDigest = base64(SHA1(nonce+created+senha)).
+/// Sem usuário, nenhum cabeçalho (câmeras que aceitam ONVIF sem auth).
 fn security_header(username: &str, password: &str) -> String {
+    if username.is_empty() {
+        return String::new();
+    }
     let nonce = nonce_bytes();
     let created = iso8601_utc(now_secs());
     let mut hasher = Sha1::new();
@@ -247,30 +292,22 @@ fn profile_token(xml: &str) -> Option<String> {
 }
 
 /// Texto entre `<...tag>` e `</...>`, aceitando qualquer prefixo de namespace.
+/// O caractere antes da tag não pode ser alfanumérico: senão `<MediaUri>`
+/// casaria como "Uri" e devolveria a tag `<tt:Uri>` junto no texto.
 fn tag_text(xml: &str, tag: &str) -> Option<String> {
-    let start = xml.find(&format!("{tag}>"))? + tag.len() + 1;
-    let end = xml[start..].find("</")? + start;
-    Some(xml[start..end].trim().to_string())
-}
-
-/// Decodifica chunked transfer-encoding (muito comum em servidores embarcados).
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
-    let mut rest = body;
-    loop {
-        let Some(nl) = rest.find("\r\n") else { break };
-        let size_str = rest[..nl].trim().split(';').next().unwrap_or("");
-        let Ok(size) = usize::from_str_radix(size_str, 16) else { break };
-        if size == 0 {
-            break;
+    let needle = format!("{tag}>");
+    let mut search = 0;
+    while let Some(rel) = xml[search..].find(&needle) {
+        let pos = search + rel;
+        let boundary_ok = pos == 0 || !xml.as_bytes()[pos - 1].is_ascii_alphanumeric();
+        if boundary_ok {
+            let start = pos + needle.len();
+            let end = xml[start..].find("</")? + start;
+            return Some(xml[start..end].trim().to_string());
         }
-        let data_start = nl + 2;
-        let Some(chunk) = rest.get(data_start..data_start + size) else { break };
-        out.push_str(chunk);
-        rest = &rest[data_start + size..];
-        rest = rest.strip_prefix("\r\n").unwrap_or(rest);
+        search = pos + needle.len();
     }
-    out
+    None
 }
 
 fn xml_escape(s: &str) -> String {

@@ -16,8 +16,11 @@ impl CameraConfig {
     pub fn resolved_rtsp_url(&self) -> Option<String> {
         match &self.rtsp_url {
             Some(url) if !url.trim().is_empty() => Some(url.clone()),
-            _ => match (&self.host, &self.username, &self.password) {
-                (Some(h), Some(u), Some(p)) => {
+            _ => match &self.host {
+                // Sem usuário/senha também tenta: há câmera que responde sem auth.
+                Some(h) => {
+                    let u = self.username.as_deref().unwrap_or("");
+                    let p = self.password.as_deref().unwrap_or("");
                     match crate::onvif::resolve_stream_uri(h, u, p) {
                         Ok(url) => Some(url),
                         Err(e) => {

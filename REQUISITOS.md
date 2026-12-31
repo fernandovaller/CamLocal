@@ -119,7 +119,10 @@ vídeo nunca bloqueia esperando a UI.
 3. **`ffmpeg.exe` no PATH** (ou `ffmpeg_path` no `config.toml`). É só o
    executável — as libs "dev" (`FFMPEG_DIR`, bindgen/clang) só seriam
    necessárias numa futura migração para `ffmpeg-next`.
-4. **Registro (31/12/2026, máquina de desenvolvimento):** o caminho que
+4. **Orientação das câmeras (31/12/2026):** 2 das 4 câmeras da rede local
+   entregam o vídeo rotacionado 90° (montagem/encoding da câmera). Avaliar
+   rotação por câmera no `config.toml` (ex.: `transpose` do FFmpeg).
+5. **Registro (31/12/2026, máquina de desenvolvimento):** o caminho que
    funcionou foi toolchain `stable-x86_64-pc-windows-gnu` + MinGW-w64
    (winlibs) no `PATH` — o MinGW embutido no rustup gnu não traz `as.exe`,
    e a instância VS18 local está incompleta (sem `vcvarsall.bat`/SDK).
@@ -145,7 +148,7 @@ vídeo nunca bloqueia esperando a UI.
 | Fase | Entrega | Critério de aceite |
 |---|---|---|
 | 1 — Base/UI | Esqueleto atual: grade, lista, ampliar, `config.toml`, vídeo simulado | Compila e abre a janela com a grade |
-| 2 — Vídeo real | **Feito (código):** subprocesso FFmpeg RTSP→decode→grade; reconexão c/ backoff | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: validar compilando e com câmera física (sem Rustup/câmera nesta máquina) |
+| 2 — Vídeo real | **Feito e validado (31/12/2026):** subprocesso FFmpeg RTSP→decode→grade; 4 câmeras reais ao vivo simultâneas | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: soak >10min e teste de queda/reconexão observados |
 | 3 — ONVIF/polish | **Parcial:** `GetStreamUri`, log em arquivo e modal de descoberta WS-Discovery (testado na LAN real). Pendente: sub-stream p/ grade, persistir câmera descoberta no `config.toml` | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: fluxo completo c/ credenciais reais |
 | 4 — (futuro) | Credencial no Windows Credential Manager; opcional: PTZ/snapshot | Senha fora do `config.toml` |
 
