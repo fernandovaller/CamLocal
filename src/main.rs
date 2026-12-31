@@ -19,7 +19,7 @@ struct CamLocalApp {
     // Tela de configurações (grade/barra): snapshot p/ Cancelar desfazer.
     show_config: bool,
     config_path: PathBuf,
-    config_orig: Option<(usize, bool)>,
+    config_orig: Option<(usize, bool, String, usize)>,
     config_error: String,
     searching: bool,
     search_done: bool,
@@ -394,20 +394,49 @@ impl CamLocalApp {
                     .size(13.0)
                     .color(egui::Color32::from_gray(170)),
                 );
+                ui.label("Layout da tela");
+                ui.radio_value(&mut self.config.layout, "grade".to_string(), "Grade (todas iguais)");
+                ui.radio_value(
+                    &mut self.config.layout,
+                    "destaque".to_string(),
+                    "Destaque (1 câmera grande 2×2, resto ao redor)",
+                );
+                let destaque = self.config.layout == "destaque";
+                if destaque && !self.streams.is_empty() {
+                    // Clona os nomes p/ não brigar com o borrow ao selecionar.
+                    let names: Vec<String> = self.streams.iter().map(|s| s.name.clone()).collect();
+                    let feat = self.config.featured_camera.min(names.len() - 1);
+                    egui::ComboBox::from_label("Câmera em destaque")
+                        .selected_text(names[feat].clone())
+                        .show_ui(ui, |ui| {
+                            for (i, name) in names.iter().enumerate() {
+                                ui.selectable_value(
+                                    &mut self.config.featured_camera,
+                                    i,
+                                    name.clone(),
+                                );
+                            }
+                        });
+                }
                 ui.label("Grade de câmeras");
-                ui.add(
+                ui.add_enabled(
+                    !destaque,
                     egui::Slider::new(&mut self.config.grid_cols, 1..=4)
                         .text("câmeras por linha"),
                 );
                 let n = self.streams.len();
-                let cols = self.config.grid_cols.max(1);
-                let rows = n.div_ceil(cols);
+                let preview = if destaque {
+                    let (cols, rows) = featured_grid(n);
+                    format!("{n} câmera(s) na tela: destaque 2×2 em grade {cols}×{rows}")
+                } else {
+                    let cols = self.config.grid_cols.max(1);
+                    let rows = n.div_ceil(cols);
+                    format!("{n} câmera(s) na tela: grade {cols}×{rows}")
+                };
                 ui.label(
-                    egui::RichText::new(format!(
-                        "{n} câmera(s) na tela: grade {cols}×{rows}"
-                    ))
-                    .size(13.0)
-                    .color(egui::Color32::from_gray(170)),
+                    egui::RichText::new(preview)
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(170)),
                 );
                 ui.separator();
                 ui.checkbox(
@@ -451,6 +480,8 @@ impl CamLocalApp {
                 &self.config_path.clone(),
                 self.config.grid_cols,
                 self.config.show_tile_bar,
+                &self.config.layout.clone(),
+                self.config.featured_camera,
             ) {
                 Ok(()) => {
                     self.config_error.clear();
@@ -461,14 +492,24 @@ impl CamLocalApp {
             }
         }
         if cancel {
-            if let Some((cols, bar)) = self.config_orig.take() {
+            if let Some((cols, bar, layout, featured)) = self.config_orig.take() {
                 self.config.grid_cols = cols;
                 self.config.show_tile_bar = bar;
+                self.config.layout = layout;
+                self.config.featured_camera = featured;
             }
             self.config_error.clear();
             self.show_config = false;
         }
     }
+}
+
+/// Grade do layout "destaque": a câmera 2×2 ocupa 4 células, as demais 1 cada
+/// (total n+3 células). Ex.: 5-6 câmeras -> 3×3, como no desenho da proposta.
+fn featured_grid(n: usize) -> (usize, usize) {
+    let cells = n + 3;
+    let cols = ((cells as f32).sqrt().ceil() as usize).max(3);
+    (cols, cells.div_ceil(cols))
 }
 
 /// Extrai o host (IP) de uma URL de serviço ONVIF (só p/ exibição).
@@ -563,6 +604,8 @@ impl eframe::App for CamLocalApp {
                                 self.config_orig = Some((
                                     self.config.grid_cols,
                                     self.config.show_tile_bar,
+                                    self.config.layout.clone(),
+                                    self.config.featured_camera,
                                 ));
                                 self.config_error.clear();
                                 self.show_config = true;
@@ -647,6 +690,57 @@ impl eframe::App for CamLocalApp {
             let avail = ui.available_size();
             if let Some(index) = self.selected {
                 self.camera_tile(ctx, ui, index, avail, true);
+            } else if self.config.layout == "destaque" && self.streams.len() > 1 {
+                // Câmera de destaque 2×2 no canto superior esquerdo; as demais
+                // ocupam as células restantes da grade (à direita e embaixo).
+                let n = self.streams.len();
+                let featured = self.config.featured_camera.min(n - 1);
+                let others: Vec<usize> =
+                    (0..n).filter(|&i| i != featured).collect();
+                let (cols, rows) = featured_grid(n);
+                let gap = 10.0;
+                let w0 = (avail.x - gap * (cols as f32 - 1.0)) / cols as f32;
+                let h0 = (avail.y - gap * (rows as f32 - 1.0)) / rows as f32;
+                // Célula 16:9 que cabe na tela (sem esticar a imagem).
+                let h = (w0 * 9.0 / 16.0).min(h0).max(1.0);
+                let w = (h * 16.0 / 9.0).min(w0);
+                let cell = egui::vec2(w, h);
+                let big = egui::vec2(2.0 * w + gap, 2.0 * h + gap);
+                let mut next = 0;
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                        self.camera_tile(ctx, ui, featured, big, false);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                            for _ in 0..2 {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                                    for _ in 0..cols - 2 {
+                                        if next < others.len() {
+                                            let idx = others[next];
+                                            next += 1;
+                                            self.camera_tile(ctx, ui, idx, cell, false);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    });
+                    for _ in 0..rows.saturating_sub(2) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                            for _ in 0..cols {
+                                if next < others.len() {
+                                    let idx = others[next];
+                                    next += 1;
+                                    self.camera_tile(ctx, ui, idx, cell, false);
+                                }
+                            }
+                        });
+                    }
+                });
             } else {
                 let cols = self.config.grid_cols.max(1);
                 let gap = 10.0;

@@ -8,6 +8,11 @@ grid_cols = 2
 # Barra com nome/status sobre o vídeo (cobre parte da imagem). Padrão: desligada.
 # show_tile_bar = true
 
+# Layout da tela: "grade" (todas iguais, padrão) ou "destaque" (1 câmera
+# grande 2×2 no canto, resto ao redor). Dá p/ trocar em Configurações.
+# layout = "destaque"
+# featured_camera = 0        # índice (0-based) da câmera de destaque
+
 # Executável do FFmpeg: nome no PATH ou caminho completo.
 # ffmpeg_path = "C:\\ffmpeg\\bin\\ffmpeg.exe"
 

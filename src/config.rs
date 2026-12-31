@@ -45,6 +45,12 @@ pub struct AppConfig {
     /// Barra nome/status sobre o vídeo (cobre parte da imagem; padrão: desligada).
     #[serde(default)]
     pub show_tile_bar: bool,
+    /// Layout da tela: "grade" (padrão) ou "destaque" (1 câmera 2×2, resto na grade).
+    #[serde(default)]
+    pub layout: String,
+    /// Índice (0-based) da câmera de destaque no layout "destaque".
+    #[serde(default)]
+    pub featured_camera: usize,
     #[serde(default)]
     pub cameras: Vec<CameraConfig>,
 }
@@ -63,6 +69,8 @@ impl Default for AppConfig {
             grid_cols: default_grid_cols(),
             ffmpeg_path: default_ffmpeg_path(),
             show_tile_bar: false,
+            layout: "grade".to_string(),
+            featured_camera: 0,
             cameras: Vec::new(),
         }
     }
@@ -71,10 +79,18 @@ impl Default for AppConfig {
 /// Grava só `grid_cols`/`show_tile_bar` no TOML existente, preservando
 /// comentários e as câmeras (o arquivo não é re-serializado por inteiro).
 /// Chave ausente entra antes do primeiro `[[cameras]]`; sem arquivo, cria um mínimo.
-pub fn save_display_settings(path: &Path, grid_cols: usize, show_tile_bar: bool) -> Result<(), String> {
+pub fn save_display_settings(
+    path: &Path,
+    grid_cols: usize,
+    show_tile_bar: bool,
+    layout: &str,
+    featured_camera: usize,
+) -> Result<(), String> {
     let mut text = std::fs::read_to_string(path).unwrap_or_default();
     text = set_toml_key(&text, "grid_cols", &grid_cols.to_string());
     text = set_toml_key(&text, "show_tile_bar", &show_tile_bar.to_string());
+    text = set_toml_key(&text, "layout", &format!("\"{layout}\""));
+    text = set_toml_key(&text, "featured_camera", &featured_camera.to_string());
     crate::log::log_line(&format!("configurações salvas em {} (grade {grid_cols} col., barra {show_tile_bar})", path.display()));
     std::fs::write(path, text).map_err(|e| format!("não consegui gravar {}: {e}", path.display()))
 }
