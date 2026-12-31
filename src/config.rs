@@ -30,6 +30,9 @@ impl CameraConfig {
 pub struct AppConfig {
     #[serde(default = "default_grid_cols")]
     pub grid_cols: usize,
+    /// Executável do FFmpeg (no PATH ou caminho completo, ex.: C:\\ffmpeg\\bin\\ffmpeg.exe).
+    #[serde(default = "default_ffmpeg_path")]
+    pub ffmpeg_path: String,
     #[serde(default)]
     pub cameras: Vec<CameraConfig>,
 }
@@ -38,10 +41,15 @@ fn default_grid_cols() -> usize {
     2
 }
 
+fn default_ffmpeg_path() -> String {
+    "ffmpeg".to_string()
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             grid_cols: default_grid_cols(),
+            ffmpeg_path: default_ffmpeg_path(),
             cameras: Vec::new(),
         }
     }

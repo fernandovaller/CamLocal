@@ -3,12 +3,15 @@
 Exibição de câmeras de segurança da rede local no Windows 10/11 (Rust + egui).
 Requisitos completos e arquitetura: [REQUISITOS.md](REQUISITOS.md).
 
-## Estado atual (Fase 1)
+## Estado atual (Fases 1–2)
 
-Base do projeto: janela com grade de câmeras (layout por `grid_cols`),
-lista lateral, clique para ampliar e leitura de `config.toml`.
-O vídeo é **simulado** por enquanto (`src/video.rs`): a troca para
-RTSP/FFmpeg real é a Fase 2 do roadmap — ver comentários `shortcut:`.
+Janela com grade de câmeras (layout por `grid_cols`), lista lateral,
+clique para ampliar e leitura de `config.toml`. Com `rtsp_url`, o vídeo
+é **real**: um subprocesso `ffmpeg.exe` por câmera lê o RTSP (TCP) e
+entrega quadros RGBA 640×360@15fps por pipe, com reconexão automática;
+sem URL (ONVIF pendente), cai no quadro sintético de demonstração.
+A decodificação via subprocesso substitui o `ffmpeg-next` previsto —
+ver REQUISITOS.md §2/§5 antes de trocar.
 
 ## Pré-requisitos (desenvolvimento)
 

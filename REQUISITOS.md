@@ -19,7 +19,7 @@ Programa desktop para **Windows 10/11** que exibe câmeras de segurança da
 | Plataforma | Windows 10 (22H2+) e Windows 11, x86_64 |
 | Linguagem/UI | Rust + egui/eframe (janela nativa, sem webview) |
 | Protocolo de câmera | **RTSP direto + ONVIF** (descoberta/resolução da URL) |
-| Decodificação | FFmpeg (`ffmpeg-next`/libav) — H.264/H.265/MJPEG das câmeras |
+| Decodificação | FFmpeg **via subprocesso `ffmpeg.exe`** (Fase 2, implementado): RTSP→rawvideo RGBA por pipe, sem libs dev/bindgen/DLLs de link. Migrar p/ `ffmpeg-next` só se a CPU de N processos for problema medido |
 | Escopo do MVP | Somente visualização ao vivo (sem gravação, sem eventos) |
 | Quantidade/layout | Até 16 câmeras; grade 1x1, 2x2, 3x3, 4x4; clique amplia |
 | Configuração | Arquivo local `config.toml` (ver limitações de segurança) |
@@ -109,11 +109,9 @@ vídeo nunca bloqueia esperando a UI.
 1. **Rustup** (toolchain estável MSVC): <https://rustup.rs>
 2. **Visual Studio Build Tools** (Desktop C++, gera `cl.exe`/linker) —
    exigido pelo Rust MSVC e pelo build do `ffmpeg-next` (bindgen).
-3. **FFmpeg "dev" para Windows** (ex.: pacotes *shared* da Gyan.dev ou
-   vcpkg), com `FFMPEG_DIR` apontando para a pasta. **Atenção:** o
-   `ffmpeg.exe` solto (hoje em `C:\Windows\ffmpeg.exe`) **não** serve para
-   linkar — são necessárias as bibliotecas `.lib`/headers.
-4. Opcional: `clang`/`LLVM` no `PATH` para o bindgen do `ffmpeg-next`.
+3. **`ffmpeg.exe` no PATH** (ou `ffmpeg_path` no `config.toml`). É só o
+   executável — as libs "dev" (`FFMPEG_DIR`, bindgen/clang) só seriam
+   necessárias numa futura migração para `ffmpeg-next`.
 
 ## 7. Riscos e pendências a confirmar
 
@@ -134,7 +132,7 @@ vídeo nunca bloqueia esperando a UI.
 | Fase | Entrega | Critério de aceite |
 |---|---|---|
 | 1 — Base/UI | Esqueleto atual: grade, lista, ampliar, `config.toml`, vídeo simulado | Compila e abre a janela com a grade |
-| 2 — Vídeo real | `ffmpeg-next`: RTSP→decode→grade; reconexão | 1 câmera real ao vivo por >10 min; cair a rede não derruba |
+| 2 — Vídeo real | **Feito (código):** subprocesso FFmpeg RTSP→decode→grade; reconexão c/ backoff | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: validar compilando e com câmera física (sem Rustup/câmera nesta máquina) |
 | 3 — ONVIF/polish | Descoberta WS-Discovery, `GetStreamUri`, sub-stream, log em arquivo | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis |
 | 4 — (futuro) | Credencial no Windows Credential Manager; opcional: PTZ/snapshot | Senha fora do `config.toml` |
 

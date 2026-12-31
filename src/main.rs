@@ -17,7 +17,7 @@ impl CamLocalApp {
         let streams = config
             .cameras
             .iter()
-            .map(|c| video::start(c.name.clone(), c.resolved_rtsp_url()))
+            .map(|c| video::start(c.name.clone(), c.resolved_rtsp_url(), config.ffmpeg_path.clone()))
             .collect::<Vec<_>>();
         let textures = vec![None; streams.len()];
         Self { config, streams, textures, selected: None }

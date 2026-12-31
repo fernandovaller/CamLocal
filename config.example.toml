@@ -5,6 +5,9 @@
 # Número de colunas da grade (o layout 1x1, 2x2, 3x3 e 4x4 vem daqui).
 grid_cols = 2
 
+# Executável do FFmpeg: nome no PATH ou caminho completo.
+# ffmpeg_path = "C:\\ffmpeg\\bin\\ffmpeg.exe"
+
 # --- Câmera por RTSP direto ---
 [[cameras]]
 name = "Portaria"
