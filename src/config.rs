@@ -18,7 +18,13 @@ impl CameraConfig {
             Some(url) if !url.trim().is_empty() => Some(url.clone()),
             _ => match (&self.host, &self.username, &self.password) {
                 (Some(h), Some(u), Some(p)) => {
-                    crate::onvif::resolve_stream_uri(h, u, p).ok()
+                    match crate::onvif::resolve_stream_uri(h, u, p) {
+                        Ok(url) => Some(url),
+                        Err(e) => {
+                            crate::log::log_line(&format!("[{}] ONVIF falhou: {e}", self.name));
+                            None
+                        }
+                    }
                 }
                 _ => None,
             },
@@ -61,7 +67,7 @@ impl AppConfig {
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
-                eprintln!("config inválido em {}: {e}", path.display());
+                crate::log::log_line(&format!("config inválido em {}: {e}", path.display()));
                 Self::default()
             }),
             Err(_) => Self::default(),

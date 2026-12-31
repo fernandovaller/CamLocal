@@ -31,6 +31,8 @@ cargo run
 ```
 
 Sem `config.toml`, o programa abre com a grade vazia (não é erro).
+Eventos (conexões, quedas, erros de ONVIF/FFmpeg) vão para o console e
+para `camlocal.log` na mesma pasta.
 
 > **Segurança (MVP):** senhas ficam em texto claro no `config.toml` local
 > (já está no `.gitignore`). Não compartilhe esse arquivo. Tráfego

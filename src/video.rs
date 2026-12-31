@@ -100,7 +100,7 @@ pub fn start(name: String, rtsp_url: Option<String>, ffmpeg_path: String) -> Cam
 
     let join = thread::spawn(move || match rtsp_url {
         Some(url) => run_real(url, ffmpeg_path, log_name, tx, run, lv, slot),
-        None => run_synthetic(tx, run, lv),
+        None => run_synthetic(log_name, tx, run, lv),
     });
 
     CameraStream {
@@ -132,6 +132,7 @@ fn run_real(
                     *g = Some(child);
                 }
                 let mut buf = vec![0u8; FRAME_BYTES];
+                let mut was_live = false;
                 while running.load(Ordering::Relaxed) {
                     match stdout.read_exact(&mut buf) {
                         Ok(()) => {
@@ -143,11 +144,20 @@ fn run_real(
                                     rgba: buf.clone(),
                                 },
                             );
+                            if !was_live {
+                                was_live = true;
+                                crate::log::log_line(&format!("[{name}] ao vivo (RTSP)"));
+                            }
                             live.store(true, Ordering::Relaxed);
                             backoff = 2;
                         }
                         Err(_) => break, // câmera caiu / ffmpeg morreu: reconecta
                     }
+                }
+                if was_live && running.load(Ordering::Relaxed) {
+                    crate::log::log_line(&format!(
+                        "[{name}] desconectou, reconectando em {backoff}s"
+                    ));
                 }
                 live.store(false, Ordering::Relaxed);
                 if let Ok(mut g) = slot.lock() {
@@ -158,7 +168,9 @@ fn run_real(
                 }
             }
             Err(e) => {
-                eprintln!("[{name}] nao consegui iniciar '{ffmpeg_path}': {e}");
+                crate::log::log_line(&format!(
+                    "[{name}] nao consegui iniciar '{ffmpeg_path}': {e}"
+                ));
             }
         }
         if !running.load(Ordering::Relaxed) {
@@ -205,10 +217,12 @@ fn spawn_ffmpeg(ffmpeg_path: &str, url: &str) -> std::io::Result<Child> {
 /// shortcut: remover quando toda câmera tiver URL real/ONVIF resolvido;
 /// câmeras sem URL passarão a ficar só em "Sem sinal".
 fn run_synthetic(
+    name: String,
     latest: Arc<Mutex<Option<Frame>>>,
     running: Arc<AtomicBool>,
     live: Arc<AtomicBool>,
 ) {
+    crate::log::log_line(&format!("[{name}] sem URL: modo demonstracao (video sintetico)"));
     let (w, h) = (320u32, 180u32);
     let mut tick: u32 = 0;
     while running.load(Ordering::Relaxed) {

@@ -139,7 +139,7 @@ fn security_header(username: &str, password: &str) -> String {
     )
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -158,7 +158,7 @@ fn nonce_bytes() -> [u8; 16] {
 }
 
 /// Segundos desde epoch -> "YYYY-MM-DDTHH:MM:SSZ" (algoritmo civil de Hinnant).
-fn iso8601_utc(secs: i64) -> String {
+pub(crate) fn iso8601_utc(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let tod = secs.rem_euclid(86_400);
     let (hh, mm, ss) = (tod / 3600, (tod % 3600) / 60, tod % 60);

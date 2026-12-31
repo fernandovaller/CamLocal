@@ -78,8 +78,9 @@ Programa desktop para **Windows 10/11** que exibe câmeras de segurança da
   Evolução prevista: Windows Credential Manager/DPAPI (Fase 3).
 - **RNF05 — Rede:** credenciais RTSP/ONVIF trafegam na LAN (as câmeras
   normalmente não oferecem TLS); documentar no README.
-- **RNF06 — Diagnóstico:** log em console/arquivo por câmera (conexão,
-  codec, resolução, quedas) suficiente para diagnosticar sem depurador.
+- **RNF06 — Diagnóstico:** ✅ (código, Fase 3) log em console + arquivo
+  `camlocal.log` (UTC) por câmera: início, ao vivo, desconexão/reconexão,
+  falha de FFmpeg e de resolução ONVIF. Sem rotação por enquanto.
 - **RNF07 — Acessibilidade/usabilidade básica:** grade legível em tela
   cheia, nomes visíveis sobre o vídeo, botões com texto (não só ícone).
 
@@ -135,7 +136,7 @@ vídeo nunca bloqueia esperando a UI.
 |---|---|---|
 | 1 — Base/UI | Esqueleto atual: grade, lista, ampliar, `config.toml`, vídeo simulado | Compila e abre a janela com a grade |
 | 2 — Vídeo real | **Feito (código):** subprocesso FFmpeg RTSP→decode→grade; reconexão c/ backoff | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: validar compilando e com câmera física (sem Rustup/câmera nesta máquina) |
-| 3 — ONVIF/polish | **Parcial:** `GetStreamUri` implementado (validado c/ servidor falso). Pendente: descoberta WS-Discovery, sub-stream, log em arquivo | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: compilação + câmera física |
+| 3 — ONVIF/polish | **Parcial:** `GetStreamUri` (validado c/ servidor falso) + log em arquivo `camlocal.log`. Pendente: descoberta WS-Discovery, sub-stream | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: compilação + câmera física |
 | 4 — (futuro) | Credencial no Windows Credential Manager; opcional: PTZ/snapshot | Senha fora do `config.toml` |
 
 ## 9. Critérios de aceite do MVP

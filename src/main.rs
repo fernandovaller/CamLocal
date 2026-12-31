@@ -1,4 +1,5 @@
 mod config;
+mod log;
 mod onvif;
 mod video;
 
@@ -143,6 +144,7 @@ impl eframe::App for CamLocalApp {
 }
 
 fn main() -> eframe::Result<()> {
+    log::log_line("CamLocal iniciado");
     let config = config::AppConfig::load(&PathBuf::from("config.toml"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
