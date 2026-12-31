@@ -8,8 +8,11 @@ Requisitos completos e arquitetura: [REQUISITOS.md](REQUISITOS.md).
 Janela com grade de câmeras (layout por `grid_cols`), lista lateral,
 clique para ampliar e leitura de `config.toml`. Com `rtsp_url`, o vídeo
 é **real**: um subprocesso `ffmpeg.exe` por câmera lê o RTSP (TCP) e
-entrega quadros RGBA 640×360@15fps por pipe, com reconexão automática;
-sem URL (ONVIF pendente), cai no quadro sintético de demonstração.
+entrega quadros RGBA 640×360@15fps por pipe, com reconexão automática.
+Sem `rtsp_url`, a URL é resolvida da câmera via ONVIF
+(`GetProfiles`→`GetStreamUri`, `src/onvif.rs`); sem nenhum dos dois,
+quadro sintético de demonstração. Descoberta automática de câmeras
+(WS-Discovery) ainda não implementada — o host vai no `config.toml`.
 A decodificação via subprocesso substitui o `ffmpeg-next` previsto —
 ver REQUISITOS.md §2/§5 antes de trocar.
 

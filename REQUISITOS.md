@@ -48,9 +48,11 @@ Programa desktop para **Windows 10/11** que exibe câmeras de segurança da
 
 - **RF08 — Descoberta.** Localizar câmeras ONVIF na LAN via WS-Discovery
   (UDP multicast `239.255.255.250:3702`).
-- **RF09 — Resolução de stream.** Autenticar (WS-UsernameToken sobre SOAP),
+- **RF09 — Resolução de stream.** ✅ (código, Fase 3) Autenticar
+  (WS-UsernameToken PasswordDigest sobre SOAP, HTTP manual porta 80),
   `GetProfiles` → `GetStreamUri` → URL RTSP, quando `rtsp_url` estiver
-  ausente no `config.toml`.
+  ausente. Endpoints fixos `/onvif/device_service` e `/onvif/Media`;
+  lógica validada contra servidor ONVIF falso local, pendente câmera física.
 - **RF10 — Codec/stream preferencial.** Preferir o perfil/stream principal
   para a câmera ampliada e o *sub-stream* (resolução menor) na grade, para
   caberem 16 câmeras sem estourar CPU/rede.
@@ -133,7 +135,7 @@ vídeo nunca bloqueia esperando a UI.
 |---|---|---|
 | 1 — Base/UI | Esqueleto atual: grade, lista, ampliar, `config.toml`, vídeo simulado | Compila e abre a janela com a grade |
 | 2 — Vídeo real | **Feito (código):** subprocesso FFmpeg RTSP→decode→grade; reconexão c/ backoff | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: validar compilando e com câmera física (sem Rustup/câmera nesta máquina) |
-| 3 — ONVIF/polish | Descoberta WS-Discovery, `GetStreamUri`, sub-stream, log em arquivo | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis |
+| 3 — ONVIF/polish | **Parcial:** `GetStreamUri` implementado (validado c/ servidor falso). Pendente: descoberta WS-Discovery, sub-stream, log em arquivo | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: compilação + câmera física |
 | 4 — (futuro) | Credencial no Windows Credential Manager; opcional: PTZ/snapshot | Senha fora do `config.toml` |
 
 ## 9. Critérios de aceite do MVP
