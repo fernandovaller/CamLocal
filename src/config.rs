@@ -42,6 +42,9 @@ pub struct AppConfig {
     /// Executável do FFmpeg (no PATH ou caminho completo, ex.: C:\\ffmpeg\\bin\\ffmpeg.exe).
     #[serde(default = "default_ffmpeg_path")]
     pub ffmpeg_path: String,
+    /// Barra nome/status sobre o vídeo (cobre parte da imagem; padrão: desligada).
+    #[serde(default)]
+    pub show_tile_bar: bool,
     #[serde(default)]
     pub cameras: Vec<CameraConfig>,
 }
@@ -59,6 +62,7 @@ impl Default for AppConfig {
         Self {
             grid_cols: default_grid_cols(),
             ffmpeg_path: default_ffmpeg_path(),
+            show_tile_bar: false,
             cameras: Vec::new(),
         }
     }

@@ -114,40 +114,43 @@ impl CamLocalApp {
                 );
             }
         }
-        // Barra inferior translúcida: nome à esquerda, estado à direita.
-        let live = self.streams[index].is_running();
-        let bar = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), rect.bottom() - 30.0),
-            rect.right_bottom(),
-        );
-        painter.rect_filled(
-            bar,
-            egui::Rounding {
-                nw: 0.0,
-                ne: 0.0,
-                sw: 8.0,
-                se: 8.0,
-            },
-            egui::Color32::from_black_alpha(165),
-        );
-        painter.text(
-            egui::pos2(rect.left() + 10.0, bar.center().y),
-            egui::Align2::LEFT_CENTER,
-            self.streams[index].name.clone(),
-            egui::FontId::proportional(14.0),
-            egui::Color32::WHITE,
-        );
-        painter.text(
-            egui::pos2(rect.right() - 10.0, bar.center().y),
-            egui::Align2::RIGHT_CENTER,
-            if live { "• AO VIVO" } else { "• OFFLINE" },
-            egui::FontId::proportional(12.0),
-            if live {
-                egui::Color32::from_rgb(74, 222, 128)
-            } else {
-                egui::Color32::from_rgb(248, 113, 113)
-            },
-        );
+        // Barra inferior translúcida (opcional, show_tile_bar no config):
+        // nome à esquerda, estado à direita. Desligada = imagem limpa.
+        if self.config.show_tile_bar {
+            let live = self.streams[index].is_running();
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(rect.left(), rect.bottom() - 30.0),
+                rect.right_bottom(),
+            );
+            painter.rect_filled(
+                bar,
+                egui::Rounding {
+                    nw: 0.0,
+                    ne: 0.0,
+                    sw: 8.0,
+                    se: 8.0,
+                },
+                egui::Color32::from_black_alpha(165),
+            );
+            painter.text(
+                egui::pos2(rect.left() + 10.0, bar.center().y),
+                egui::Align2::LEFT_CENTER,
+                self.streams[index].name.clone(),
+                egui::FontId::proportional(14.0),
+                egui::Color32::WHITE,
+            );
+            painter.text(
+                egui::pos2(rect.right() - 10.0, bar.center().y),
+                egui::Align2::RIGHT_CENTER,
+                if live { "• AO VIVO" } else { "• OFFLINE" },
+                egui::FontId::proportional(12.0),
+                if live {
+                    egui::Color32::from_rgb(74, 222, 128)
+                } else {
+                    egui::Color32::from_rgb(248, 113, 113)
+                },
+            );
+        }
         // Moldura: destaca no hover (grade).
         let (width, color) = if response.hovered() && !expanded {
             (2.0, egui::Color32::from_rgb(56, 170, 205))
