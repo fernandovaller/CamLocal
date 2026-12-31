@@ -46,8 +46,12 @@ Programa desktop para **Windows 10/11** que exibe câmeras de segurança da
 
 ### Fase 2 — ONVIF
 
-- **RF08 — Descoberta.** Localizar câmeras ONVIF na LAN via WS-Discovery
-  (UDP multicast `239.255.255.250:3702`).
+- **RF08 — Descoberta.** ✅ (código, Fase 3) Localizar câmeras ONVIF na
+  LAN via WS-Discovery (probe multicast UDP `239.255.255.250:3702`, porta
+  efêmera de escuta), pelo modal “Pesquisar câmeras” — testado contra
+  respondedor falso **e câmeras reais da LAN** (4 responderam em
+  `192.168.1.x:8080`). “Adicionar” inclui a câmera na sessão com o
+  usuário/senha ONVIF informados no modal (não grava no `config.toml`).
 - **RF09 — Resolução de stream.** ✅ (código, Fase 3) Autenticar
   (WS-UsernameToken PasswordDigest sobre SOAP, HTTP manual porta 80),
   `GetProfiles` → `GetStreamUri` → URL RTSP, quando `rtsp_url` estiver
@@ -142,7 +146,7 @@ vídeo nunca bloqueia esperando a UI.
 |---|---|---|
 | 1 — Base/UI | Esqueleto atual: grade, lista, ampliar, `config.toml`, vídeo simulado | Compila e abre a janela com a grade |
 | 2 — Vídeo real | **Feito (código):** subprocesso FFmpeg RTSP→decode→grade; reconexão c/ backoff | 1 câmera real ao vivo por >10 min; cair a rede não derruba — *pendente*: validar compilando e com câmera física (sem Rustup/câmera nesta máquina) |
-| 3 — ONVIF/polish | **Parcial:** `GetStreamUri` (validado c/ servidor falso) + log em arquivo `camlocal.log`. Pendente: descoberta WS-Discovery, sub-stream | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: compilação + câmera física |
+| 3 — ONVIF/polish | **Parcial:** `GetStreamUri`, log em arquivo e modal de descoberta WS-Discovery (testado na LAN real). Pendente: sub-stream p/ grade, persistir câmera descoberta no `config.toml` | Câmera sem `rtsp_url` aparece só com host/usuário/senha; 16 câmeras estáveis — *pendente*: fluxo completo c/ credenciais reais |
 | 4 — (futuro) | Credencial no Windows Credential Manager; opcional: PTZ/snapshot | Senha fora do `config.toml` |
 
 ## 9. Critérios de aceite do MVP

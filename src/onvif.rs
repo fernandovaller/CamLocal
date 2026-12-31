@@ -7,19 +7,79 @@
 //!
 //! shortcut: endpoints fixos acima e parsing por busca de tags. Câmeras que
 //! exigem outra porta/caminho HTTPS pedem upgrade via `GetCapabilities`
-//! (parse do XAddr do serviço de mídia). Descoberta WS-Discovery (UDP
-//! 3702) segue não implementada: hoje o host vem do `config.toml`.
+//! (parse do XAddr do serviço de mídia). A descoberta WS-Discovery escuta
+//! numa porta UDP efêmera (não briga pela 3702 com outros programas ONVIF);
+//! câmeras que só respondem em multicast para a 3702 ficam de fora.
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use sha1::{Digest, Sha1};
 use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::net::{TcpStream, UdpSocket};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Descobre câmeras ONVIF na rede local via WS-Discovery.
-/// TODO(Fase 3): probe multicast UDP 239.255.255.250:3702 + ProbeMatch.
+/// Descobre câmeras ONVIF na rede local via WS-Discovery (probe multicast
+/// UDP 239.255.255.250:3702). Bloqueia por ~3s coletando ProbeMatches.
+/// Retorna os endereços dos serviços de dispositivo (XAddrs), sem repetir.
 pub fn discover() -> Vec<String> {
-    Vec::new()
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(e) => {
+            crate::log::log_line(&format!("WS-Discovery: nao consegui abrir UDP: {e}"));
+            return Vec::new();
+        }
+    };
+    if let Err(e) = socket.send_to(probe_message().as_bytes(), "239.255.255.250:3702") {
+        crate::log::log_line(&format!("WS-Discovery: falha ao enviar probe: {e}"));
+        return Vec::new();
+    }
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut found: Vec<String> = Vec::new();
+    let mut buf = [0u8; 8192];
+    while Instant::now() < deadline {
+        match socket.recv_from(&mut buf) {
+            Ok((n, _)) => {
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(xaddrs) = tag_text(&text, "XAddrs") {
+                    for url in xaddrs.split_whitespace() {
+                        if !found.iter().any(|f| f == url) {
+                            found.push(url.to_string());
+                        }
+                    }
+                }
+            }
+            Err(_) => continue, // timeout curto: só checa o prazo de novo
+        }
+    }
+    found
+}
+
+/// Mensagem Probe do WS-Discovery (NetworkVideoTransmitter = câmera ONVIF).
+fn probe_message() -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+         <soap:Envelope xmlns:soap=\"http://www.w3.org/2003/05/soap-envelope\" \
+         xmlns:wsa=\"http://schemas.xmlsoap.org/ws/2005/04/addressing\">\
+         <soap:Header><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action>\
+         <wsa:MessageID>urn:uuid:{}</wsa:MessageID>\
+         <wsa:To>urn:schemas-xmlsoap-org:ws:2005/04/discovery</wsa:To></soap:Header>\
+         <soap:Body><Probe xmlns=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\">\
+         <Types><t:NetworkVideoTransmitter xmlns:t=\"http://www.onvif.org/ver10/network/wsdl\"/></Types>\
+         </Probe></soap:Body></soap:Envelope>",
+        message_id()
+    )
+}
+
+/// UUID-ish derivado do nonce (suficiente p/ correlação do WS-Discovery).
+fn message_id() -> String {
+    let mut hex = String::with_capacity(32);
+    for b in nonce_bytes() {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]
+    )
 }
 
 /// Resolve a URL RTSP de uma câmera ONVIF pelo host/credenciais.

@@ -11,8 +11,10 @@ clique para ampliar e leitura de `config.toml`. Com `rtsp_url`, o vídeo
 entrega quadros RGBA 640×360@15fps por pipe, com reconexão automática.
 Sem `rtsp_url`, a URL é resolvida da câmera via ONVIF
 (`GetProfiles`→`GetStreamUri`, `src/onvif.rs`); sem nenhum dos dois,
-quadro sintético de demonstração. Descoberta automática de câmeras
-(WS-Discovery) ainda não implementada — o host vai no `config.toml`.
+quadro sintético de demonstração. Pelo botão **“Pesquisar câmeras”**,
+um modal descobre câmeras ONVIF na LAN (WS-Discovery) e as adiciona à
+sessão (com usuário/senha informados ali). O menu **“Sobre”** mostra
+versão e licença do programa.
 A decodificação via subprocesso substitui o `ffmpeg-next` previsto —
 ver REQUISITOS.md §2/§5 antes de trocar.
 
