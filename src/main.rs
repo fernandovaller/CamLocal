@@ -220,25 +220,32 @@ impl CamLocalApp {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .default_width(460.0)
             .show(ctx, |ui| {
+                ui.set_max_width(520.0);
+                ui.spacing_mut().item_spacing.y = 10.0;
                 ui.label(
                     "Procura câmeras ONVIF pelo WS-Discovery na rede local. \
                      Informe usuário/senha da câmera (se houver) para resolver \
                      o stream RTSP das câmeras adicionadas.",
                 );
-                ui.horizontal(|ui| {
-                    ui.label("Usuário ONVIF:");
-                    ui.text_edit_singleline(&mut self.search_user);
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Senha ONVIF:");
-                    ui.add(egui::TextEdit::singleline(&mut self.search_pass).password(true));
-                });
-                if ui
-                    .add_enabled(!self.searching, egui::Button::new("Pesquisar"))
-                    .clicked()
-                {
-                    start_search = true;
-                }
+                // Grid: rótulos e campos alinhados em coluna, mesma largura.
+                egui::Grid::new("onvif_fields")
+                    .num_columns(2)
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        ui.label("Usuário ONVIF:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.search_user)
+                                .desired_width(240.0),
+                        );
+                        ui.end_row();
+                        ui.label("Senha ONVIF:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.search_pass)
+                                .password(true)
+                                .desired_width(240.0),
+                        );
+                        ui.end_row();
+                    });
                 if self.searching {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -248,10 +255,18 @@ impl CamLocalApp {
                 for url in &self.discovered {
                     ui.horizontal(|ui| {
                         ui.label(format!("📷 {}", host_of(url)));
-                        ui.label(url.as_str());
-                        if ui.button("Adicionar").clicked() {
-                            add_url = Some(url.clone());
-                        }
+                        ui.label(
+                            egui::RichText::new(url.as_str())
+                                .color(egui::Color32::from_gray(170)),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("Adicionar").clicked() {
+                                    add_url = Some(url.clone());
+                                }
+                            },
+                        );
                     });
                 }
                 if !self.searching && self.search_done && self.discovered.is_empty() {
@@ -260,9 +275,23 @@ impl CamLocalApp {
                          na mesma rede, e tente de novo.",
                     );
                 }
-                if ui.button("Fechar").clicked() {
-                    close = true;
-                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!self.searching, egui::Button::new("Pesquisar"))
+                        .clicked()
+                    {
+                        start_search = true;
+                    }
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui.button("Fechar").clicked() {
+                                close = true;
+                            }
+                        },
+                    );
+                });
             });
         if start_search {
             self.searching = true;
@@ -294,17 +323,40 @@ impl CamLocalApp {
         egui::Window::new("Sobre o CamLocal")
             .collapsible(false)
             .resizable(false)
+            .default_width(380.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
                 ui.heading("CamLocal");
-                ui.label(format!("Versão {}", env!("CARGO_PKG_VERSION")));
+                ui.label(
+                    egui::RichText::new(format!("Versão {}", env!("CARGO_PKG_VERSION")))
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(170)),
+                );
+                ui.separator();
                 ui.label("Exibe câmeras de segurança da rede local no Windows 10/11.");
-                ui.label("RTSP + ONVIF · FFmpeg · Rust/egui");
+                ui.label(
+                    egui::RichText::new("RTSP + ONVIF · FFmpeg · Rust/egui")
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(170)),
+                );
                 ui.hyperlink("https://github.com/fernandovaller/CamLocal");
-                ui.label("Licença MIT — contribuições são bem-vindas.");
-                if ui.button("Fechar").clicked() {
-                    close = true;
-                }
+                ui.label(
+                    egui::RichText::new("Licença MIT — contribuições são bem-vindas.")
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(170)),
+                );
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui.button("Fechar").clicked() {
+                                close = true;
+                            }
+                        },
+                    );
+                });
             });
         if close {
             self.show_about = false;
@@ -526,6 +578,7 @@ fn apply_style(ctx: &egui::Context) {
         ] {
             widget.rounding = egui::Rounding::same(6.0);
         }
+        style.spacing.window_margin = egui::Margin::same(14.0);
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
     });
