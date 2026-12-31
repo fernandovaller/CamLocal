@@ -1,0 +1,65 @@
+name: Release
+
+# Publicar uma versão:  git tag vX.Y.Z && git push origin vX.Y.Z
+# (ou criar a release pela UI do GitHub com a tag v*).
+# workflow_dispatch só gera os artefatos, sem publicar release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            label: windows-x64
+          - target: i686-pc-windows-msvc
+            label: windows-x86
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build (${{ matrix.label }})
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $name = "camlocal-${{ github.ref_name }}-${{ matrix.label }}"
+          $dir = "dist/$name"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/camlocal.exe" $dir/
+          Copy-Item "config.example.toml" $dir/
+          Copy-Item "LICENSE" $dir/
+          Compress-Archive -Path "$dir/*" -DestinationPath "$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camlocal-${{ github.ref_name }}-${{ matrix.label }}
+          path: "*.zip"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: "*.zip"
+          body: |
+            CamLocal ${{ github.ref_name }} — câmeras da rede local no Windows 10/11.
+
+            Downloads:
+            - `camlocal-${{ github.ref_name }}-windows-x64.zip` — Windows 64 bits (recomendado)
+            - `camlocal-${{ github.ref_name }}-windows-x86.zip` — Windows 32 bits
+
+            Como usar: descompacte, copie `config.example.toml` para `config.toml`
+            e ajuste as suas câmeras. Requer FFmpeg instalado (defina `ffmpeg_path`
+            no `config.toml` ou coloque o ffmpeg no PATH).
