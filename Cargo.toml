@@ -3,6 +3,7 @@ name = "camlocal"
 version = "0.1.0"
 edition = "2021"
 description = "Exibição de câmeras de segurança na rede local para Windows 10/11"
+license = "MIT"
 rust-version = "1.78"
 
 [dependencies]

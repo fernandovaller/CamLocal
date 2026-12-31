@@ -29,3 +29,8 @@ Sem `config.toml`, o programa abre com a grade vazia (não é erro).
 > **Segurança (MVP):** senhas ficam em texto claro no `config.toml` local
 > (já está no `.gitignore`). Não compartilhe esse arquivo. Tráfego
 > RTSP/ONVIF de câmeras comuns é em texto claro dentro da LAN.
+
+## Licença
+
+MIT — ver [LICENSE](LICENSE). Projeto open-source público; contribuições
+são bem-vindas (issues/PRs no GitHub).
