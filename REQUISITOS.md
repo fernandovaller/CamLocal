@@ -115,6 +115,12 @@ vídeo nunca bloqueia esperando a UI.
 3. **`ffmpeg.exe` no PATH** (ou `ffmpeg_path` no `config.toml`). É só o
    executável — as libs "dev" (`FFMPEG_DIR`, bindgen/clang) só seriam
    necessárias numa futura migração para `ffmpeg-next`.
+4. **Registro (31/12/2026, máquina de desenvolvimento):** o caminho que
+   funcionou foi toolchain `stable-x86_64-pc-windows-gnu` + MinGW-w64
+   (winlibs) no `PATH` — o MinGW embutido no rustup gnu não traz `as.exe`,
+   e a instância VS18 local está incompleta (sem `vcvarsall.bat`/SDK).
+   Com isso: `cargo check` e `cargo build` OK, janela/grade conferidas
+   com `config.toml` de demonstração. Pendente só a câmera física real.
 
 ## 7. Riscos e pendências a confirmar
 
