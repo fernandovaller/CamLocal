@@ -8,8 +8,8 @@
 //! shortcut: endpoints fixos acima e parsing por busca de tags. Câmeras que
 //! exigem outra porta/caminho HTTPS pedem upgrade via `GetCapabilities`
 //! (parse do XAddr do serviço de mídia). A descoberta WS-Discovery escuta
-//! numa porta UDP efêmera (não briga pela 3702 com outros programas ONVIF);
-//! câmeras que só respondem em multicast para a 3702 ficam de fora.
+//! numa porta UDP efêmera (não briga pela 3702 com outros programas ONVIF)
+//! e manda o probe a multicast + broadcast /24 (ver `discover`).
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use sha1::{Digest, Sha1};
@@ -17,9 +17,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Descobre câmeras ONVIF na rede local via WS-Discovery (probe multicast
-/// UDP 239.255.255.250:3702). Bloqueia por ~3s coletando ProbeMatches.
-/// Retorna os endereços dos serviços de dispositivo (XAddrs), sem repetir.
+/// Descobre câmeras ONVIF na rede local via WS-Discovery. O probe vai ao
+/// multicast 239.255.255.250:3702 E ao broadcast da sub-rede (/24): há câmera
+/// que ignora multicast e só responde ao probe dirigido/broadcast.
+/// Bloqueia por ~3s coletando ProbeMatches. Retorna os XAddrs, sem repetir.
 pub fn discover() -> Vec<String> {
     let socket = match UdpSocket::bind("0.0.0.0:0") {
         Ok(s) => s,
@@ -28,9 +29,19 @@ pub fn discover() -> Vec<String> {
             return Vec::new();
         }
     };
-    if let Err(e) = socket.send_to(probe_message().as_bytes(), "239.255.255.250:3702") {
+    let probe = probe_message();
+    if let Err(e) = socket.send_to(probe.as_bytes(), "239.255.255.250:3702") {
         crate::log::log_line(&format!("WS-Discovery: falha ao enviar probe: {e}"));
         return Vec::new();
+    }
+    let _ = socket.set_broadcast(true);
+    // Broadcast de CADA sub-rede local: a rota padrão pode apontar p/ interface
+    // virtual (Hyper-V/WSL), então não dá p/ confiar num único local_addr.
+    for bcast in subnet_broadcasts() {
+        match socket.send_to(probe.as_bytes(), format!("{bcast}:3702")) {
+            Ok(_) => crate::log::log_line(&format!("WS-Discovery: probe broadcast p/ {bcast}:3702")),
+            Err(e) => crate::log::log_line(&format!("WS-Discovery: envio broadcast {bcast} falhou: {e}")),
+        }
     }
     let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -52,6 +63,36 @@ pub fn discover() -> Vec<String> {
         }
     }
     found
+}
+
+/// Broadcasts /24 de todos os IPv4 locais (via `ipconfig`, sem dependência:
+/// o std não enumera interfaces e a rota padrão pode ser uma virtual).
+/// Sem loopback/link-local; lista vazia se o comando falhar (fica o multicast).
+fn subnet_broadcasts() -> Vec<String> {
+    let mut cmd = std::process::Command::new("ipconfig");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem piscar console
+    }
+    let Ok(out) = cmd.output() else { return Vec::new() };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for token in text.split_whitespace() {
+        if let Ok(ip) = token.parse::<std::net::Ipv4Addr>() {
+            // Loopback/link-local fora; 255.x.x.x é token de máscara, não host.
+            if ip.is_loopback() || ip.is_link_local() || ip.octets()[0] == 255 {
+                continue;
+            }
+            let o = ip.octets();
+            let bcast = format!("{}.{}.{}.255", o[0], o[1], o[2]);
+            if seen.insert(bcast.clone()) {
+                result.push(bcast);
+            }
+        }
+    }
+    result
 }
 
 /// Mensagem Probe do WS-Discovery (NetworkVideoTransmitter = câmera ONVIF).
