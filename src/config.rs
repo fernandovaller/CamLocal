@@ -1,0 +1,62 @@
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct CameraConfig {
+    pub name: String,
+    /// URL RTSP direta. Ausente/vazia => resolver via ONVIF (ver onvif.rs).
+    pub rtsp_url: Option<String>,
+    /// IP/host da câmera, usado na descoberta ONVIF.
+    pub host: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+
+impl CameraConfig {
+    pub fn resolved_rtsp_url(&self) -> Option<String> {
+        match &self.rtsp_url {
+            Some(url) if !url.trim().is_empty() => Some(url.clone()),
+            _ => match (&self.host, &self.username, &self.password) {
+                (Some(h), Some(u), Some(p)) => {
+                    crate::onvif::resolve_stream_uri(h, u, p).ok()
+                }
+                _ => None,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AppConfig {
+    #[serde(default = "default_grid_cols")]
+    pub grid_cols: usize,
+    #[serde(default)]
+    pub cameras: Vec<CameraConfig>,
+}
+
+fn default_grid_cols() -> usize {
+    2
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            grid_cols: default_grid_cols(),
+            cameras: Vec::new(),
+        }
+    }
+}
+
+impl AppConfig {
+    /// Carrega o TOML; se o arquivo não existir, usa a configuração vazia
+    /// (a grade aparece vazia, sem quebrar a abertura do programa).
+    pub fn load(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
+                eprintln!("config inválido em {}: {e}", path.display());
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+}

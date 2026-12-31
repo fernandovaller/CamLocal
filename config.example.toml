@@ -1,0 +1,22 @@
+# Copie para config.toml e ajuste para a sua rede local.
+# ATENÇÃO (MVP): as senhas ficam em texto claro neste arquivo local.
+# Não compartilhe nem versione o config.toml real.
+
+# Número de colunas da grade (o layout 1x1, 2x2, 3x3 e 4x4 vem daqui).
+grid_cols = 2
+
+# --- Câmera por RTSP direto ---
+[[cameras]]
+name = "Portaria"
+# URL completa, incluindo usuário/senha se a câmera exigir.
+rtsp_url = "rtsp://admin:SENHA@192.168.1.101:554/stream1"
+
+# --- Câmera descoberta/resolvida via ONVIF (Fase 2) ---
+# Se rtsp_url estiver ausente, o endereço será obtido da câmera via ONVIF
+# (GetStreamUri). Ver src/onvif.rs.
+[[cameras]]
+name = "Estacionamento"
+host = "192.168.1.102"
+username = "admin"
+password = "SENHA"
+# rtsp_url = ""        # deixe vazio para resolver via ONVIF

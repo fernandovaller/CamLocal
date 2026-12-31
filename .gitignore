@@ -1,0 +1,4 @@
+/target
+# Configuração local (contém senhas) — versionar apenas config.example.toml
+config.toml
+*.log
