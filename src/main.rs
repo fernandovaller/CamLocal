@@ -11,6 +11,8 @@ struct CamLocalApp {
     streams: Vec<video::CameraStream>,
     textures: Vec<Option<egui::TextureHandle>>,
     selected: Option<usize>, // câmera ampliada (None = grade)
+    fullscreen: bool,
+    styled: bool, // tema aplicado no 1º frame (o eframe sobrescreve o do cc)
     // Modal de pesquisa de câmeras (WS-Discovery roda em thread separada).
     show_search: bool,
     show_about: bool,
@@ -35,6 +37,8 @@ impl CamLocalApp {
             streams,
             textures,
             selected: None,
+            fullscreen: false,
+            styled: false,
             show_search: false,
             show_about: false,
             searching: false,
@@ -43,6 +47,13 @@ impl CamLocalApp {
             search_rx: None,
             search_user: String::new(),
             search_pass: String::new(),
+        }
+    }
+
+    fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        if self.fullscreen != on {
+            self.fullscreen = on;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
         }
     }
 
@@ -65,12 +76,21 @@ impl CamLocalApp {
         }
     }
 
-    fn camera_tile(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, index: usize, size: egui::Vec2) {
+    fn camera_tile(
+        &mut self,
+        ctx: &egui::Context,
+        ui: &mut egui::Ui,
+        index: usize,
+        size: egui::Vec2,
+        expanded: bool,
+    ) {
         self.refresh_texture(ctx, index);
-        let (rect, response) =
-            ui.allocate_exact_size(size, egui::Sense::click());
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        if response.hovered() && !expanded {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, egui::Color32::from_gray(24));
+        painter.rect_filled(rect, 8.0, egui::Color32::from_gray(24));
 
         match &self.textures[index] {
             Some(tex) => {
@@ -79,25 +99,67 @@ impl CamLocalApp {
             }
             None => {
                 painter.text(
-                    rect.center(),
+                    rect.center() + egui::vec2(0.0, -14.0),
+                    egui::Align2::CENTER_CENTER,
+                    "📷",
+                    egui::FontId::proportional(32.0),
+                    egui::Color32::from_gray(120),
+                );
+                painter.text(
+                    rect.center() + egui::vec2(0.0, 14.0),
                     egui::Align2::CENTER_CENTER,
                     "Sem sinal",
                     egui::FontId::proportional(16.0),
-                    egui::Color32::from_gray(160),
+                    egui::Color32::from_gray(170),
                 );
             }
         }
-        // Nome + estado no canto inferior esquerdo.
-        let label = format!("{}  ({})", self.streams[index].name,
-            if self.streams[index].is_running() { "ao vivo" } else { "offline" });
+        // Barra inferior translúcida: nome à esquerda, estado à direita.
+        let live = self.streams[index].is_running();
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), rect.bottom() - 30.0),
+            rect.right_bottom(),
+        );
+        painter.rect_filled(
+            bar,
+            egui::Rounding {
+                nw: 0.0,
+                ne: 0.0,
+                sw: 8.0,
+                se: 8.0,
+            },
+            egui::Color32::from_black_alpha(165),
+        );
         painter.text(
-            egui::pos2(rect.left() + 8.0, rect.bottom() - 8.0),
-            egui::Align2::LEFT_BOTTOM,
-            label,
+            egui::pos2(rect.left() + 10.0, bar.center().y),
+            egui::Align2::LEFT_CENTER,
+            self.streams[index].name.clone(),
             egui::FontId::proportional(14.0),
             egui::Color32::WHITE,
         );
-        if response.clicked() {
+        painter.text(
+            egui::pos2(rect.right() - 10.0, bar.center().y),
+            egui::Align2::RIGHT_CENTER,
+            if live { "• AO VIVO" } else { "• OFFLINE" },
+            egui::FontId::proportional(12.0),
+            if live {
+                egui::Color32::from_rgb(74, 222, 128)
+            } else {
+                egui::Color32::from_rgb(248, 113, 113)
+            },
+        );
+        // Moldura: destaca no hover (grade).
+        let (width, color) = if response.hovered() && !expanded {
+            (2.0, egui::Color32::from_rgb(56, 170, 205))
+        } else {
+            (1.0, egui::Color32::from_gray(70))
+        };
+        painter.rect_stroke(
+            rect.expand(-width / 2.0),
+            8.0,
+            egui::Stroke::new(width, color),
+        );
+        if !expanded && response.clicked() {
             self.selected = Some(index);
         }
     }
@@ -261,6 +323,10 @@ fn service_hostport(service_url: &str) -> String {
 
 impl eframe::App for CamLocalApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.styled {
+            self.styled = true;
+            apply_style(ctx);
+        }
         // Resultado da pesquisa em andamento (thread de WS-Discovery)?
         if let Some(rx) = self.search_rx.take() {
             match rx.try_recv() {
@@ -281,35 +347,125 @@ impl eframe::App for CamLocalApp {
             }
         }
 
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("CamLocal — Câmeras de Segurança");
-                ui.separator();
-                ui.label(format!("{} câmera(s)", self.streams.len()));
-                if ui.button("Pesquisar câmeras").clicked() {
-                    self.show_search = true;
-                }
-                if ui.button("Sobre").clicked() {
-                    self.show_about = true;
-                }
-                if self.selected.is_some() && ui.button("Voltar à grade").clicked() {
-                    self.selected = None;
-                }
-            });
-        });
+        // Sincroniza com o SO (ex.: Esc nativo sai da tela cheia) e atalhos.
+        if let Some(fs) = ctx.input(|i| i.viewport().fullscreen) {
+            self.fullscreen = fs;
+        }
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let f11 = ctx.input(|i| i.key_pressed(egui::Key::F11));
+        if f11 {
+            let on = !self.fullscreen;
+            self.set_fullscreen(ctx, on);
+        } else if esc {
+            if self.fullscreen && self.selected.is_some() {
+                self.selected = None; // volta à grade, continua em tela cheia
+            } else if self.fullscreen {
+                self.set_fullscreen(ctx, false);
+            } else {
+                self.selected = None;
+            }
+        }
 
-        egui::SidePanel::left("cameras").show(ctx, |ui| {
-            ui.heading("Câmeras");
-            if self.streams.is_empty() {
-                ui.label("Nenhuma câmera no config.toml.\nCopie config.example.toml para config.toml.");
-            }
-            for (i, s) in self.streams.iter().enumerate() {
-                let marker = if self.selected == Some(i) { "●" } else { "○" };
-                if ui.button(format!("{marker} {}", s.name)).clicked() {
-                    self.selected = Some(i);
+        if !self.fullscreen {
+            egui::TopBottomPanel::top("top").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("📹 CamLocal")
+                            .size(18.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    );
+                    let live = self.streams.iter().filter(|s| s.is_running()).count();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} câmera(s) · {} ao vivo",
+                            self.streams.len(),
+                            live
+                        ))
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(160)),
+                    );
+                    if self.selected.is_some() && ui.button("← Voltar à grade").clicked() {
+                        self.selected = None;
+                    }
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui.button("Sobre").clicked() {
+                                self.show_about = true;
+                            }
+                            if ui.button("🔍 Pesquisar câmeras").clicked() {
+                                self.show_search = true;
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new("⛶ Tela cheia (F11)")
+                                        .fill(egui::Color32::from_rgb(31, 105, 135)),
+                                )
+                                .clicked()
+                            {
+                                self.set_fullscreen(ctx, true);
+                            }
+                        },
+                    );
+                });
+            });
+
+            egui::SidePanel::left("cameras")
+                .default_width(210.0)
+                .show(ctx, |ui| {
+                    ui.label(
+                        egui::RichText::new("CÂMERAS")
+                            .size(11.0)
+                            .strong()
+                            .color(egui::Color32::from_gray(150)),
+                    );
+                    ui.separator();
+                    if self.streams.is_empty() {
+                        ui.label("Nenhuma câmera no config.toml.\nCopie config.example.toml para config.toml.");
+                    }
+                    for (i, s) in self.streams.iter().enumerate() {
+                        let live = s.is_running();
+                        let text = egui::RichText::new(format!("•  {}", s.name))
+                        .color(if live {
+                            egui::Color32::from_rgb(74, 222, 128)
+                        } else {
+                            egui::Color32::from_gray(150)
+                        });
+                        if ui.selectable_label(self.selected == Some(i), text).clicked() {
+                            // Clicar de novo na câmera ampliada volta à grade.
+                            self.selected =
+                                if self.selected == Some(i) { None } else { Some(i) };
+                        }
+                    }
+                    ui.separator();
+                    ui.label(
+                        egui::RichText::new(
+                            "Clique numa câmera p/ ampliar.\nF11 = tela cheia · Esc = voltar/sair",
+                        )
+                        .size(11.0)
+                        .color(egui::Color32::from_gray(130)),
+                    );
+                });
+        } else {
+            // Em tela cheia: botão de sair só aparece perto do topo da tela.
+            let near_top = ctx
+                .input(|i| i.pointer.hover_pos().map(|p| p.y < 48.0).unwrap_or(false));
+            if near_top {
+                let mut exit = false;
+                egui::Area::new(egui::Id::new("fs_exit"))
+                    .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-8.0, 8.0))
+                    .order(egui::Order::Foreground)
+                    .show(ctx, |ui| {
+                        if ui.button("✕ Sair da tela cheia (Esc)").clicked() {
+                            exit = true;
+                        }
+                    });
+                if exit {
+                    self.set_fullscreen(ctx, false);
                 }
             }
-        });
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.streams.is_empty() {
@@ -320,10 +476,10 @@ impl eframe::App for CamLocalApp {
             }
             let avail = ui.available_size();
             if let Some(index) = self.selected {
-                self.camera_tile(ctx, ui, index, avail);
+                self.camera_tile(ctx, ui, index, avail, true);
             } else {
                 let cols = self.config.grid_cols.max(1);
-                let gap = 8.0;
+                let gap = 10.0;
                 let w = (avail.x - gap * (cols as f32 - 1.0)) / cols as f32;
                 let h = (w * 9.0 / 16.0).min(avail.y);
                 // Índices pré-calculados para não segurar borrow de `streams`
@@ -334,7 +490,7 @@ impl eframe::App for CamLocalApp {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
                             for &idx in row {
-                                self.camera_tile(ctx, ui, idx, egui::vec2(w, h));
+                                self.camera_tile(ctx, ui, idx, egui::vec2(w, h), false);
                             }
                         });
                     }
@@ -348,6 +504,28 @@ impl eframe::App for CamLocalApp {
         // Vídeo novo chega ~10x/s na Fase 1; repintar mantém a tela atualizada.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
+}
+
+/// Tema escuro próprio: fundo grafite, painéis escuros, botões arredondados.
+/// Aplicado via style_mut no 1º frame: o eframe sobrescreve o set_style do cc.
+fn apply_style(ctx: &egui::Context) {
+    ctx.set_visuals(egui::Visuals::dark());
+    ctx.style_mut(|style| {
+        let visuals = &mut style.visuals;
+        visuals.panel_fill = egui::Color32::from_rgb(14, 18, 22);
+        visuals.window_fill = egui::Color32::from_rgb(23, 28, 34);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(10, 13, 16);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(31, 105, 135);
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+        ] {
+            widget.rounding = egui::Rounding::same(6.0);
+        }
+        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    });
 }
 
 fn main() -> eframe::Result<()> {
