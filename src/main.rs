@@ -16,6 +16,11 @@ struct CamLocalApp {
     // Modal de pesquisa de câmeras (WS-Discovery roda em thread separada).
     show_search: bool,
     show_about: bool,
+    // Tela de configurações (grade/barra): snapshot p/ Cancelar desfazer.
+    show_config: bool,
+    config_path: PathBuf,
+    config_orig: Option<(usize, bool)>,
+    config_error: String,
     searching: bool,
     search_done: bool,
     discovered: Vec<String>,
@@ -41,6 +46,10 @@ impl CamLocalApp {
             styled: false,
             show_search: false,
             show_about: false,
+            show_config: false,
+            config_path: PathBuf::from("config.toml"),
+            config_orig: None,
+            config_error: String::new(),
             searching: false,
             search_done: false,
             discovered: Vec::new(),
@@ -362,6 +371,104 @@ impl CamLocalApp {
             self.show_about = false;
         }
     }
+
+    /// Tela de configurações: grade (nº de câmeras na tela) e barra nome/IP.
+    /// Vale na hora; "Salvar" grava no config.toml, "Cancelar" desfaz.
+    fn config_window(&mut self, ctx: &egui::Context) {
+        if !self.show_config {
+            return;
+        }
+        let mut save = false;
+        let mut cancel = false;
+        egui::Window::new("Configurações")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(400.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.label(
+                    egui::RichText::new(
+                        "As alterações valem na hora; \"Salvar\" grava no config.toml.",
+                    )
+                    .size(13.0)
+                    .color(egui::Color32::from_gray(170)),
+                );
+                ui.label("Grade de câmeras");
+                ui.add(
+                    egui::Slider::new(&mut self.config.grid_cols, 1..=4)
+                        .text("câmeras por linha"),
+                );
+                let n = self.streams.len();
+                let cols = self.config.grid_cols.max(1);
+                let rows = n.div_ceil(cols);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{n} câmera(s) na tela: grade {cols}×{rows}"
+                    ))
+                    .size(13.0)
+                    .color(egui::Color32::from_gray(170)),
+                );
+                ui.separator();
+                ui.checkbox(
+                    &mut self.config.show_tile_bar,
+                    "Mostrar barra com nome/IP sobre o vídeo",
+                );
+                ui.label(
+                    egui::RichText::new("Cobre a parte inferior da imagem de cada câmera.")
+                        .size(13.0)
+                        .color(egui::Color32::from_gray(170)),
+                );
+                if !self.config_error.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&self.config_error)
+                            .color(egui::Color32::from_rgb(248, 113, 113)),
+                    );
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new("Salvar")
+                                .fill(egui::Color32::from_rgb(31, 105, 135)),
+                        )
+                        .clicked()
+                    {
+                        save = true;
+                    }
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if ui.button("Cancelar").clicked() {
+                                cancel = true;
+                            }
+                        },
+                    );
+                });
+            });
+        if save {
+            match config::save_display_settings(
+                &self.config_path.clone(),
+                self.config.grid_cols,
+                self.config.show_tile_bar,
+            ) {
+                Ok(()) => {
+                    self.config_error.clear();
+                    self.config_orig = None;
+                    self.show_config = false;
+                }
+                Err(e) => self.config_error = e,
+            }
+        }
+        if cancel {
+            if let Some((cols, bar)) = self.config_orig.take() {
+                self.config.grid_cols = cols;
+                self.config.show_tile_bar = bar;
+            }
+            self.config_error.clear();
+            self.show_config = false;
+        }
+    }
 }
 
 /// Extrai o host (IP) de uma URL de serviço ONVIF (só p/ exibição).
@@ -451,6 +558,14 @@ impl eframe::App for CamLocalApp {
                             }
                             if ui.button("🔍 Pesquisar câmeras").clicked() {
                                 self.show_search = true;
+                            }
+                            if ui.button("⚙ Configurações").clicked() {
+                                self.config_orig = Some((
+                                    self.config.grid_cols,
+                                    self.config.show_tile_bar,
+                                ));
+                                self.config_error.clear();
+                                self.show_config = true;
                             }
                             if ui
                                 .add(
@@ -555,6 +670,7 @@ impl eframe::App for CamLocalApp {
 
         self.search_window(ctx);
         self.about_window(ctx);
+        self.config_window(ctx);
 
         // Vídeo novo chega ~10x/s na Fase 1; repintar mantém a tela atualizada.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));

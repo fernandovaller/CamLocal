@@ -68,6 +68,45 @@ impl Default for AppConfig {
     }
 }
 
+/// Grava só `grid_cols`/`show_tile_bar` no TOML existente, preservando
+/// comentários e as câmeras (o arquivo não é re-serializado por inteiro).
+/// Chave ausente entra antes do primeiro `[[cameras]]`; sem arquivo, cria um mínimo.
+pub fn save_display_settings(path: &Path, grid_cols: usize, show_tile_bar: bool) -> Result<(), String> {
+    let mut text = std::fs::read_to_string(path).unwrap_or_default();
+    text = set_toml_key(&text, "grid_cols", &grid_cols.to_string());
+    text = set_toml_key(&text, "show_tile_bar", &show_tile_bar.to_string());
+    crate::log::log_line(&format!("configurações salvas em {} (grade {grid_cols} col., barra {show_tile_bar})", path.display()));
+    std::fs::write(path, text).map_err(|e| format!("não consegui gravar {}: {e}", path.display()))
+}
+
+fn set_toml_key(text: &str, key: &str, value: &str) -> String {
+    let new_line = format!("{key} = {value}");
+    let mut out: Vec<String> = Vec::new();
+    let mut done = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let is_key = trimmed
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.trim_start().starts_with('='));
+        if is_key {
+            out.push(new_line.clone());
+            done = true;
+        } else {
+            if !done && trimmed.starts_with("[[cameras]]") {
+                out.push(new_line.clone());
+                done = true;
+            }
+            out.push(line.to_string());
+        }
+    }
+    if !done {
+        out.push(new_line);
+    }
+    let mut joined = out.join("\n");
+    joined.push('\n');
+    joined
+}
+
 impl AppConfig {
     /// Carrega o TOML; se o arquivo não existir, usa a configuração vazia
     /// (a grade aparece vazia, sem quebrar a abertura do programa).
