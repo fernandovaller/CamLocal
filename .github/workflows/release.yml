@@ -48,8 +48,10 @@ jobs:
             '# O ffmpeg.exe desta pasta e usado automaticamente; nao precisa instalar nada.',
             'grid_cols = 2') | Set-Content "$dir/config.toml" -Encoding utf8
 
-          & "$dir/ffmpeg.exe" -version | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg.exe empacotado nao inicia (DLL faltando?)' }
+          $ver = & "$dir/ffmpeg.exe" -version
+          $code = $LASTEXITCODE
+          $ver | Select-Object -First 1
+          if ($code -ne 0) { throw 'ffmpeg.exe empacotado nao inicia (DLL faltando?)' }
       - name: Package zip (portátil)
         shell: pwsh
         run: |
