@@ -8,37 +8,71 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# FFmpeg empacotado (BtbN, win64 LGPL *shared*, build fixada): só ffmpeg.exe + DLLs.
+# Para atualizar: baixar o zip novo, conferir o SHA256 e trocar os dois valores.
+env:
+  FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2025-09-30-13-19/ffmpeg-n7.1.2-5-g8f77695e65-win64-lgpl-shared-7.1.zip
+  FFMPEG_SHA256: 6CEF4917CBDAE50136F24D5ED1F55424A67FF610BFA3107EE1821ADAF67F7A1C
+
 jobs:
   build:
     runs-on: windows-latest
-    strategy:
-      matrix:
-        include:
-          - target: x86_64-pc-windows-msvc
-            label: windows-x64
-          - target: i686-pc-windows-msvc
-            label: windows-x86
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-      - name: Build (${{ matrix.label }})
-        run: cargo build --release --target ${{ matrix.target }}
-      - name: Package zip
+          targets: x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Stage (camlocal + FFmpeg empacotado)
         shell: pwsh
         run: |
-          $name = "camlocal-${{ github.ref_name }}-${{ matrix.label }}"
-          $dir = "dist/$name"
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest $env:FFMPEG_URL -OutFile ffmpeg.zip -UseBasicParsing
+          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) {
+            throw 'SHA256 do FFmpeg nao confere'
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-build -Force
+          $bin = Join-Path (Get-ChildItem ffmpeg-build -Directory | Select-Object -First 1).FullName 'bin'
+
+          $dir = 'dist/CamLocal'
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/camlocal.exe" $dir/
-          Copy-Item "config.example.toml" $dir/
-          Copy-Item "LICENSE" $dir/
-          Compress-Archive -Path "$dir/*" -DestinationPath "$name.zip"
+          Copy-Item 'target/x86_64-pc-windows-msvc/release/camlocal.exe' $dir/
+          Copy-Item (Join-Path $bin 'ffmpeg.exe') $dir/
+          Copy-Item (Join-Path $bin '*.dll') $dir/
+          Copy-Item LICENSE $dir/
+          Copy-Item (Join-Path (Split-Path $bin) 'LICENSE.txt') "$dir/ffmpeg-LICENSE.txt"
+          Copy-Item config.example.toml $dir/
+          @('# CamLocal - ajuste as cameras aqui (exemplo completo em config.example.toml).',
+            '# O ffmpeg.exe desta pasta e usado automaticamente; nao precisa instalar nada.',
+            'grid_cols = 2') | Set-Content "$dir/config.toml" -Encoding utf8
+
+          & "$dir/ffmpeg.exe" -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg.exe empacotado nao inicia (DLL faltando?)' }
+      - name: Package zip (portátil)
+        shell: pwsh
+        run: |
+          $name = "camlocal-${{ github.ref_name }}-windows-x64"
+          Compress-Archive -Path 'dist/CamLocal/*' -DestinationPath "$name.zip"
+      - name: Inno Setup (instalador)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup -y --no-progress
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { $iscc = (Get-Command iscc).Source }
+          $version = '${{ github.ref_name }}' -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = '0.2.0' }
+          & $iscc "/DSourceDir=$PWD\dist\CamLocal" "/DMyAppVersion=$version" installer\CamLocal.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC falhou' }
+          Move-Item "dist/CamLocal-Setup-x64-$version.exe" .
       - uses: actions/upload-artifact@v4
         with:
-          name: camlocal-${{ github.ref_name }}-${{ matrix.label }}
-          path: "*.zip"
+          name: camlocal-${{ github.ref_name }}-windows-x64
+          path: |
+            *.zip
+            *.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -52,14 +86,16 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: "*.zip"
+          files: |
+            *.zip
+            *.exe
           body: |
             CamLocal ${{ github.ref_name }} — câmeras da rede local no Windows 10/11.
 
             Downloads:
-            - `camlocal-${{ github.ref_name }}-windows-x64.zip` — Windows 64 bits (recomendado)
-            - `camlocal-${{ github.ref_name }}-windows-x86.zip` — Windows 32 bits
+            - `CamLocal-Setup-x64-<versão>.exe` — instalador (recomendado; já traz o FFmpeg, nada p/ instalar antes)
+            - `camlocal-<versão>-windows-x64.zip` — portátil (mesmo conteúdo, sem instalador)
 
-            Como usar: descompacte, copie `config.example.toml` para `config.toml`
-            e ajuste as suas câmeras. Requer FFmpeg instalado (defina `ffmpeg_path`
-            no `config.toml` ou coloque o ffmpeg no PATH).
+            Depois de instalar, ajuste as câmeras em `config.toml` na pasta do programa
+            (modelo completo em `config.example.toml`). Sem assinatura digital, o Windows
+            pode mostrar o aviso "editor desconhecido" do SmartScreen.

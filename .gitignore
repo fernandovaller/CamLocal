@@ -1,4 +1,7 @@
 /target
+/dist
+ffmpeg.zip
+ffmpeg-build/
 # Configuração local (contém senhas) — versionar apenas config.example.toml
 config.toml
 *.log

@@ -13,7 +13,8 @@ grid_cols = 2
 # layout = "destaque"
 # featured_camera = 0        # índice (0-based) da câmera de destaque
 
-# Executável do FFmpeg: nome no PATH ou caminho completo.
+# Executável do FFmpeg: na distribuição release o ffmpeg.exe ao lado do camlocal.exe
+# é usado automaticamente. Só descomente p/ apontar outro (nome no PATH ou caminho completo).
 # ffmpeg_path = "C:\\ffmpeg\\bin\\ffmpeg.exe"
 
 # --- Câmera por RTSP direto ---

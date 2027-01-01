@@ -70,8 +70,11 @@ Programa desktop para **Windows 10/11** que exibe câmeras de segurança da
 
 ## 4. Requisitos não funcionais
 
-- **RNF01 — Plataforma:** somente Windows 10/11 x86_64 nesta etapa;
-  `.exe` único + DLLs do FFmpeg ao lado. Sem instalador por enquanto.
+- **RNF01 — Plataforma:** somente Windows 10/11 x86_64. Distribuição: instalador
+  Inno Setup per-user (`installer/CamLocal.iss`, sem admin) ou zip portátil, ambos
+  com `ffmpeg.exe` + DLLs do FFmpeg (build LGPL/shared fixada no `release.yml`)
+  ao lado do `camlocal.exe` — nada a instalar antes; `config.toml` só é criado
+  na 1ª instalação e sobrevive a upgrade/desinstalação.
 - **RNF02 — Desempenho:** UI a ~30 fps não pode depender da decodificação;
   cada câmera decodifica num thread próprio e entrega só o quadro mais
   recente (quadro antigo é descartado, nunca acumula fila).

@@ -1,6 +1,6 @@
 [package]
 name = "camlocal"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Exibição de câmeras de segurança na rede local para Windows 10/11"
 license = "MIT"
@@ -16,4 +16,4 @@ base64 = "0.22"
 
 [profile.release]
 opt-level = 3
-# As DLLs do FFmpeg são distribuídas junto do .exe (ver REQUISITOS.md).
+# FFmpeg é subprocesso externo, empacotado ao lado do .exe na release (ver release.yml).

@@ -60,7 +60,34 @@ fn default_grid_cols() -> usize {
 }
 
 fn default_ffmpeg_path() -> String {
-    "ffmpeg".to_string()
+    // Instalador/zippack traz ffmpeg.exe ao lado do camlocal.exe; sem ele (dev), vale o PATH.
+    match bundled_ffmpeg_path() {
+        Some(p) => p.to_string_lossy().into_owned(),
+        None => "ffmpeg".to_string(),
+    }
+}
+
+fn bundled_ffmpeg_path() -> Option<std::path::PathBuf> {
+    let candidate = sibling_ffmpeg_exe(&std::env::current_exe().ok()?)?;
+    candidate.is_file().then_some(candidate)
+}
+
+fn sibling_ffmpeg_exe(exe: &Path) -> Option<std::path::PathBuf> {
+    exe.parent().map(|dir| dir.join("ffmpeg.exe"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_ffmpeg_sits_next_to_exe() {
+        let exe = Path::new(r"C:\CamLocal\camlocal.exe");
+        assert_eq!(
+            sibling_ffmpeg_exe(exe).unwrap(),
+            Path::new(r"C:\CamLocal\ffmpeg.exe")
+        );
+    }
 }
 
 impl Default for AppConfig {
