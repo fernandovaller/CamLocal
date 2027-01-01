@@ -3,6 +3,22 @@
 Exibição de câmeras de segurança da rede local no Windows 10/11 (Rust + egui).
 Requisitos completos e arquitetura: [REQUISITOS.md](REQUISITOS.md).
 
+## Instalação no Windows (usuário final)
+
+Baixe `CamLocal-Setup-x64-<versão>.exe` da [página de releases](https://github.com/fernandovaller/CamLocal/releases)
+(o instalador já traz o FFmpeg — nada precisa ser instalado antes) e ajuste as
+câmeras em `config.toml`, na pasta do programa.
+
+> **Aviso "O Windows protegeu o computador" / "Fornecedor desconhecido":** é o
+> SmartScreen do Microsoft Defender. Como o instalador **não é assinado
+> digitalmente** (assinatura de código exige certificado pago), o Windows
+> mostra esse aviso para qualquer programa novo baixado da internet — não é
+> vírus nem erro do CamLocal. Para instalar: clique em **“Mais informações” →
+> “Executar assim mesmo”**. Não é preciso (nem recomendado) desligar o
+> SmartScreen ou o antivírus. Se preferir, também dá para remover o aviso
+> antes de abrir: botão direito no arquivo → **Propriedades → ☑ Desbloquear**.
+> Antes de executar, confira se o download veio da release oficial acima.
+
 ## Estado atual (Fases 1–2)
 
 Janela com grade de câmeras (layout por `grid_cols`), lista lateral,
@@ -14,7 +30,11 @@ Sem `rtsp_url`, a URL é resolvida da câmera via ONVIF
 quadro sintético de demonstração. Pelo botão **“Pesquisar câmeras”**,
 um modal descobre câmeras ONVIF na LAN (WS-Discovery) e as adiciona à
 sessão (com usuário/senha informados ali). O menu **“Sobre”** mostra
-versão e licença do programa.
+versão e licença e verifica se há versão nova nas releases do GitHub
+(requer internet; usa o `curl.exe` do Windows). Em **“⚙ Configurações”**
+dá para ligar **iniciar com o Windows** (login, sem admin) e **manter a
+tela ativa** enquanto o programa está aberto (sem proteção de tela/
+suspensão por inatividade); ambas são gravadas no `config.toml`.
 A decodificação via subprocesso substitui o `ffmpeg-next` previsto —
 ver REQUISITOS.md §2/§5 antes de trocar.
 

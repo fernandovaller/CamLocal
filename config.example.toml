@@ -13,6 +13,18 @@ grid_cols = 2
 # layout = "destaque"
 # featured_camera = 0        # índice (0-based) da câmera de destaque
 
+# Iniciar com o Windows ao fazer login (padrão: desligado). Dá p/ trocar em
+# Configurações ("Iniciar com o Windows").
+# start_with_windows = true
+
+# Abrir em tela cheia quando o boot abrir o programa — só vale com
+# start_with_windows ligado; abertura manual sempre abre em janela.
+# start_fullscreen = true
+
+# Manter a tela ativa enquanto o programa estiver aberto: impede proteção
+# de tela, suspensão e desligar a tela por inatividade (padrão: ligado).
+# keep_screen_on = false
+
 # Executável do FFmpeg: na distribuição release o ffmpeg.exe ao lado do camlocal.exe
 # é usado automaticamente. Só descomente p/ apontar outro (nome no PATH ou caminho completo).
 # ffmpeg_path = "C:\\ffmpeg\\bin\\ffmpeg.exe"

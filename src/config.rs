@@ -51,12 +51,28 @@ pub struct AppConfig {
     /// Índice (0-based) da câmera de destaque no layout "destaque".
     #[serde(default)]
     pub featured_camera: usize,
+    /// Abrir junto com o Windows (login), via HKCU\...\Run (ver platform.rs).
+    #[serde(default)]
+    pub start_with_windows: bool,
+    /// Abrir em tela cheia quando a inicialização com o Windows abrir o
+    /// programa (`--autostart`); abertura manual ignora. Só faz sentido
+    /// com `start_with_windows` ligado.
+    #[serde(default)]
+    pub start_fullscreen: bool,
+    /// Impedir proteção de tela/suspensão/desligar a tela por inatividade
+    /// enquanto o programa estiver aberto (padrão: ligada).
+    #[serde(default = "default_true")]
+    pub keep_screen_on: bool,
     #[serde(default)]
     pub cameras: Vec<CameraConfig>,
 }
 
 fn default_grid_cols() -> usize {
     2
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_ffmpeg_path() -> String {
@@ -98,26 +114,36 @@ impl Default for AppConfig {
             show_tile_bar: false,
             layout: "grade".to_string(),
             featured_camera: 0,
+            start_with_windows: false,
+            start_fullscreen: false,
+            keep_screen_on: true,
             cameras: Vec::new(),
         }
     }
 }
 
-/// Grava só `grid_cols`/`show_tile_bar` no TOML existente, preservando
+/// Grava só as opções de tela/sistema no TOML existente, preservando
 /// comentários e as câmeras (o arquivo não é re-serializado por inteiro).
 /// Chave ausente entra antes do primeiro `[[cameras]]`; sem arquivo, cria um mínimo.
+#[allow(clippy::too_many_arguments)]
 pub fn save_display_settings(
     path: &Path,
     grid_cols: usize,
     show_tile_bar: bool,
     layout: &str,
     featured_camera: usize,
+    start_with_windows: bool,
+    start_fullscreen: bool,
+    keep_screen_on: bool,
 ) -> Result<(), String> {
     let mut text = std::fs::read_to_string(path).unwrap_or_default();
     text = set_toml_key(&text, "grid_cols", &grid_cols.to_string());
     text = set_toml_key(&text, "show_tile_bar", &show_tile_bar.to_string());
     text = set_toml_key(&text, "layout", &format!("\"{layout}\""));
     text = set_toml_key(&text, "featured_camera", &featured_camera.to_string());
+    text = set_toml_key(&text, "start_with_windows", &start_with_windows.to_string());
+    text = set_toml_key(&text, "start_fullscreen", &start_fullscreen.to_string());
+    text = set_toml_key(&text, "keep_screen_on", &keep_screen_on.to_string());
     crate::log::log_line(&format!("configurações salvas em {} (grade {grid_cols} col., barra {show_tile_bar})", path.display()));
     std::fs::write(path, text).map_err(|e| format!("não consegui gravar {}: {e}", path.display()))
 }

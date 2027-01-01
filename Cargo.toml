@@ -1,6 +1,6 @@
 [package]
 name = "camlocal"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Exibição de câmeras de segurança na rede local para Windows 10/11"
 license = "MIT"
@@ -13,6 +13,12 @@ toml = "0.8"
 # ONVIF: digest WS-Security (src/onvif.rs). HTTP é manual via TcpStream.
 sha1 = "0.10"
 base64 = "0.22"
+# Só decodificar o logo (assets/logo.png) p/ ícone da janela/Sobre.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+# Ícone do executável (assets/camlocal.ico) via recurso do Windows.
+winres = "0.1"
 
 [profile.release]
 opt-level = 3

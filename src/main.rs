@@ -3,10 +3,35 @@
 mod config;
 mod log;
 mod onvif;
+mod platform;
+mod update;
 mod video;
 
 use eframe::egui;
 use std::path::PathBuf;
+
+/// Logo oficial (assets/logo.png, 1024px) — ícone da janela e do "Sobre".
+/// O ícone do executável/instalador vem do recurso em assets/camlocal.ico
+/// (build.rs), então aqui basta decodificar o PNG.
+const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
+
+/// Decodifica o logo reduzido a 128px (ícone da janela + textura do Sobre).
+fn decode_logo() -> Option<(Vec<u8>, u32, u32)> {
+    let img = image::load_from_memory(LOGO_PNG).ok()?;
+    let img = img.resize(128, 128, image::imageops::FilterType::Triangle);
+    let (w, h) = (img.width(), img.height());
+    Some((img.into_rgba8().into_raw(), w, h))
+}
+
+/// Estado da verificação de atualização no modal "Sobre".
+#[derive(Clone)]
+enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Available { version: String, url: String },
+    Failed(String),
+}
 
 struct CamLocalApp {
     config: config::AppConfig,
@@ -18,11 +43,17 @@ struct CamLocalApp {
     // Modal de pesquisa de câmeras (WS-Discovery roda em thread separada).
     show_search: bool,
     show_about: bool,
-    // Tela de configurações (grade/barra): snapshot p/ Cancelar desfazer.
+    // Tela de configurações (grade/barra/sistema): snapshot p/ Cancelar desfazer.
     show_config: bool,
     config_path: PathBuf,
-    config_orig: Option<(usize, bool, String, usize)>,
+    config_orig: Option<(usize, bool, String, usize, bool, bool, bool)>,
+    // Abrir em tela cheia no 1º frame (boot via --autostart + start_fullscreen).
+    launch_fullscreen: bool,
     config_error: String,
+    // Verificação de atualização (thread separada; curl ao GitHub).
+    update_status: UpdateStatus,
+    update_rx: Option<std::sync::mpsc::Receiver<Result<update::LatestRelease, String>>>,
+    logo_texture: Option<egui::TextureHandle>,
     searching: bool,
     search_done: bool,
     discovered: Vec<String>,
@@ -32,7 +63,16 @@ struct CamLocalApp {
 }
 
 impl CamLocalApp {
-    fn new(config: config::AppConfig) -> Self {
+    fn new(config: config::AppConfig, autostart_launch: bool) -> Self {
+        // Opções de sistema valem desde a abertura; reaplicar o autostart
+        // atualiza o caminho no registro se o programa foi movido/atualizado.
+        let launch_fullscreen = autostart_launch && config.start_fullscreen;
+        platform::set_keep_screen_on(config.keep_screen_on);
+        if config.start_with_windows {
+            if let Err(e) = platform::set_autostart(true) {
+                log::log_line(&format!("iniciar com o Windows: {e}"));
+            }
+        }
         let streams = config
             .cameras
             .iter()
@@ -51,7 +91,11 @@ impl CamLocalApp {
             show_config: false,
             config_path: PathBuf::from("config.toml"),
             config_orig: None,
+            launch_fullscreen,
             config_error: String::new(),
+            update_status: UpdateStatus::Idle,
+            update_rx: None,
+            logo_texture: None,
             searching: false,
             search_done: false,
             discovered: Vec::new(),
@@ -331,6 +375,7 @@ impl CamLocalApp {
             return;
         }
         let mut close = false;
+        let mut check_update = false;
         egui::Window::new("Sobre o CamLocal")
             .collapsible(false)
             .resizable(false)
@@ -338,7 +383,28 @@ impl CamLocalApp {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
-                ui.heading("CamLocal");
+                // Logo ao lado do título (decodificado 1x, na 1ª abertura).
+                if self.logo_texture.is_none() {
+                    if let Some((rgba, w, h)) = decode_logo() {
+                        self.logo_texture = Some(ctx.load_texture(
+                            "logo",
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                [w as usize, h as usize],
+                                &rgba,
+                            ),
+                            egui::TextureOptions::default(),
+                        ));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if let Some(tex) = &self.logo_texture {
+                        ui.add(egui::Image::new((
+                            tex.id(),
+                            egui::vec2(40.0, 40.0),
+                        )));
+                    }
+                    ui.heading("CamLocal");
+                });
                 ui.label(
                     egui::RichText::new(format!("Versão {}", env!("CARGO_PKG_VERSION")))
                         .size(13.0)
@@ -358,6 +424,55 @@ impl CamLocalApp {
                         .color(egui::Color32::from_gray(170)),
                 );
                 ui.separator();
+                // Verificação de atualização nas releases do GitHub.
+                let checking = matches!(self.update_status, UpdateStatus::Checking);
+                if ui
+                    .add_enabled(!checking, egui::Button::new("Verificar atualizações"))
+                    .clicked()
+                {
+                    check_update = true;
+                }
+                match &self.update_status {
+                    UpdateStatus::Idle => {
+                        ui.label(
+                            egui::RichText::new(
+                                "Consulta a última release no GitHub (requer internet).",
+                            )
+                            .size(13.0)
+                            .color(egui::Color32::from_gray(170)),
+                        );
+                    }
+                    UpdateStatus::Checking => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Verificando...");
+                        });
+                    }
+                    UpdateStatus::UpToDate => {
+                        ui.label(
+                            egui::RichText::new("✓ Você está na versão mais recente.")
+                                .color(egui::Color32::from_rgb(74, 222, 128)),
+                        );
+                    }
+                    UpdateStatus::Available { version, url } => {
+                        ui.label(
+                            egui::RichText::new(format!("⬆ Nova versão {version} disponível!"))
+                                .strong()
+                                .color(egui::Color32::from_rgb(74, 222, 128)),
+                        );
+                        ui.hyperlink_to(format!("Baixar {version} ↗"), url.clone());
+                    }
+                    UpdateStatus::Failed(e) => {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Não consegui verificar agora ({e})."
+                            ))
+                            .color(egui::Color32::from_rgb(248, 113, 113)),
+                        );
+                        ui.hyperlink_to("Ver as releases no GitHub ↗", update::RELEASES_URL);
+                    }
+                }
+                ui.separator();
                 ui.horizontal(|ui| {
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
@@ -369,6 +484,15 @@ impl CamLocalApp {
                     );
                 });
             });
+        if check_update {
+            self.update_status = UpdateStatus::Checking;
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.update_rx = Some(rx);
+            std::thread::spawn(move || {
+                let _ = tx.send(update::check_latest());
+            });
+            log::log_line("verificação de atualização: consultando o GitHub...");
+        }
         if close {
             self.show_about = false;
         }
@@ -450,6 +574,44 @@ impl CamLocalApp {
                         .size(13.0)
                         .color(egui::Color32::from_gray(170)),
                 );
+                ui.separator();
+                ui.label("Sistema");
+                ui.checkbox(
+                    &mut self.config.start_with_windows,
+                    "Iniciar com o Windows (ao fazer login)",
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Registra o CamLocal no HKCU\\Run do usuário atual; sem pedir admin.",
+                    )
+                    .size(13.0)
+                    .color(egui::Color32::from_gray(170)),
+                );
+                ui.add_enabled(
+                    self.config.start_with_windows,
+                    egui::Checkbox::new(
+                        &mut self.config.start_fullscreen,
+                        "Abrir em tela cheia quando iniciar com o Windows",
+                    ),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Só vale com \"Iniciar com o Windows\" ligado; abertura manual abre em janela.",
+                    )
+                    .size(13.0)
+                    .color(egui::Color32::from_gray(170)),
+                );
+                ui.checkbox(
+                    &mut self.config.keep_screen_on,
+                    "Manter a tela ativa enquanto o programa estiver aberto",
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "Impede proteção de tela, suspensão e desligar a tela por inatividade.",
+                    )
+                    .size(13.0)
+                    .color(egui::Color32::from_gray(170)),
+                );
                 if !self.config_error.is_empty() {
                     ui.label(
                         egui::RichText::new(&self.config_error)
@@ -478,27 +640,50 @@ impl CamLocalApp {
                 });
             });
         if save {
-            match config::save_display_settings(
-                &self.config_path.clone(),
-                self.config.grid_cols,
-                self.config.show_tile_bar,
-                &self.config.layout.clone(),
-                self.config.featured_camera,
-            ) {
-                Ok(()) => {
-                    self.config_error.clear();
-                    self.config_orig = None;
-                    self.show_config = false;
-                }
-                Err(e) => self.config_error = e,
+            // Sistema primeiro: se o registro falhar, nada é gravado e a
+            // janela fica aberta p/ tentar de novo ou Cancelar.
+            match platform::set_autostart(self.config.start_with_windows) {
+                Ok(()) => match config::save_display_settings(
+                    &self.config_path.clone(),
+                    self.config.grid_cols,
+                    self.config.show_tile_bar,
+                    &self.config.layout.clone(),
+                    self.config.featured_camera,
+                    self.config.start_with_windows,
+                    self.config.start_fullscreen,
+                    self.config.keep_screen_on,
+                ) {
+                    Ok(()) => {
+                        platform::set_keep_screen_on(self.config.keep_screen_on);
+                        self.config_error.clear();
+                        self.config_orig = None;
+                        self.show_config = false;
+                    }
+                    Err(e) => self.config_error = e,
+                },
+                Err(e) => self.config_error = format!("iniciar com o Windows: {e}"),
             }
         }
         if cancel {
-            if let Some((cols, bar, layout, featured)) = self.config_orig.take() {
+            // Autostart/tela só são aplicados no Salvar, então cancelar
+            // só desfaz as variáveis em memória.
+            if let Some((
+                cols,
+                bar,
+                layout,
+                featured,
+                start_windows,
+                start_fullscreen,
+                keep_on,
+            )) = self.config_orig.take()
+            {
                 self.config.grid_cols = cols;
                 self.config.show_tile_bar = bar;
                 self.config.layout = layout;
                 self.config.featured_camera = featured;
+                self.config.start_with_windows = start_windows;
+                self.config.start_fullscreen = start_fullscreen;
+                self.config.keep_screen_on = keep_on;
             }
             self.config_error.clear();
             self.show_config = false;
@@ -531,6 +716,10 @@ impl eframe::App for CamLocalApp {
         if !self.styled {
             self.styled = true;
             apply_style(ctx);
+            if self.launch_fullscreen {
+                self.launch_fullscreen = false;
+                self.set_fullscreen(ctx, true);
+            }
         }
         // Resultado da pesquisa em andamento (thread de WS-Discovery)?
         if let Some(rx) = self.search_rx.take() {
@@ -548,6 +737,38 @@ impl eframe::App for CamLocalApp {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.searching = false;
                     self.search_done = true;
+                }
+            }
+        }
+        // Resultado da verificação de atualização (curl em thread separada)?
+        if let Some(rx) = self.update_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(latest)) => {
+                    let current = env!("CARGO_PKG_VERSION");
+                    self.update_status =
+                        if update::is_newer(&latest.version, current) {
+                            log::log_line(&format!(
+                                "atualização: {} disponível (atual {current})",
+                                latest.version
+                            ));
+                            UpdateStatus::Available {
+                                version: latest.version,
+                                url: latest.url,
+                            }
+                        } else {
+                            UpdateStatus::UpToDate
+                        };
+                }
+                Ok(Err(e)) => {
+                    log::log_line(&format!("verificação de atualização falhou: {e}"));
+                    self.update_status = UpdateStatus::Failed(e);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.update_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.update_status =
+                        UpdateStatus::Failed("a verificação não retornou".to_string());
                 }
             }
         }
@@ -608,6 +829,9 @@ impl eframe::App for CamLocalApp {
                                     self.config.show_tile_bar,
                                     self.config.layout.clone(),
                                     self.config.featured_camera,
+                                    self.config.start_with_windows,
+                                    self.config.start_fullscreen,
+                                    self.config.keep_screen_on,
                                 ));
                                 self.config_error.clear();
                                 self.show_config = true;
@@ -797,17 +1021,37 @@ fn apply_style(ctx: &egui::Context) {
 }
 
 fn main() -> eframe::Result<()> {
+    // Aberto pelo autost/atalho, o Windows pode dar outro diretório de
+    // trabalho: se houver config.toml ao lado do exe (instalação), vale ele.
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
+    {
+        if dir.join("config.toml").is_file() {
+            let _ = std::env::set_current_dir(dir);
+        }
+    }
     log::log_line("CamLocal iniciado");
     let config = config::AppConfig::load(&PathBuf::from("config.toml"));
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 800.0])
+        .with_title("CamLocal");
+    if let Some((rgba, w, h)) = decode_logo() {
+        viewport = viewport.with_icon(egui::viewport::IconData {
+            rgba,
+            width: w,
+            height: h,
+        });
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 800.0])
-            .with_title("CamLocal"),
+        viewport,
         ..Default::default()
     };
+    // `--autostart` só vem do registro (platform.rs): é o boot do Windows.
+    let autostart_launch = std::env::args().any(|a| a == "--autostart");
     eframe::run_native(
         "CamLocal",
         options,
-        Box::new(move |_cc| Ok(Box::new(CamLocalApp::new(config)))),
+        Box::new(move |_cc| Ok(Box::new(CamLocalApp::new(config, autostart_launch)))),
     )
 }

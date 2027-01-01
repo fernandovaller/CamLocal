@@ -1,11 +1,12 @@
 ; Instalador do CamLocal (Inno Setup 6) — per-user, sem pedir admin.
 ; Compilar: ISCC.exe /DSourceDir=<pasta staged> /DMyAppVersion=<x.y.z> installer\CamLocal.iss
 ; A pasta staged (dist\CamLocal no CI) contém: camlocal.exe, ffmpeg.exe + DLLs do
-; FFmpeg, LICENSE, ffmpeg-LICENSE.txt, config.example.toml e um config.toml mínimo.
+; FFmpeg, LICENSE, ffmpeg-LICENSE.txt, config.example.toml, um config.toml mínimo
+; e camlocal.ico (ícone do instalador/desinstalador).
 
 #define MyAppName "CamLocal"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\CamLocal"
@@ -29,6 +30,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 LicenseFile=..\LICENSE
+SetupIconFile={#SourceDir}\camlocal.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
