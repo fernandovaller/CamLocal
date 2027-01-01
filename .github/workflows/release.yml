@@ -28,12 +28,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest $env:FFMPEG_URL -OutFile ffmpeg.zip -UseBasicParsing
-          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) {
+          $ffzip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          Invoke-WebRequest $env:FFMPEG_URL -OutFile $ffzip -UseBasicParsing
+          if ((Get-FileHash $ffzip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) {
             throw 'SHA256 do FFmpeg nao confere'
           }
-          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-build -Force
-          $bin = Join-Path (Get-ChildItem ffmpeg-build -Directory | Select-Object -First 1).FullName 'bin'
+          Expand-Archive $ffzip -DestinationPath "$env:RUNNER_TEMP/ffmpeg-build" -Force
+          $bin = Join-Path (Get-ChildItem "$env:RUNNER_TEMP/ffmpeg-build" -Directory | Select-Object -First 1).FullName 'bin'
 
           $dir = 'dist/CamLocal'
           if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
@@ -73,8 +74,8 @@ jobs:
         with:
           name: camlocal-${{ github.ref_name }}-windows-x64
           path: |
-            *.zip
-            *.exe
+            camlocal-*-windows-x64.zip
+            CamLocal-Setup-x64-*.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -89,8 +90,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            *.zip
-            *.exe
+            camlocal-*-windows-x64.zip
+            CamLocal-Setup-x64-*.exe
           body: |
             CamLocal ${{ github.ref_name }} — câmeras da rede local no Windows 10/11.
 
